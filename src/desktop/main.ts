@@ -75,7 +75,7 @@ const actions: Record<string, (arg: any) => unknown> = {
   async start(arg) {
     const { project, myName, listPublicly } = z.object({ project: name, myName: name, listPublicly: z.boolean() }).parse(arg);
     if (myName.toLowerCase() === "all") throw new Error('"all" is reserved; use another name');
-    await host.start(project, listPublicly, load().hostCode);
+    await host.start(project, myName, listPublicly, load().hostCode);
     // Drop any passwords an older version saved.
     save({ project, listPublicly, password: undefined, joinPassword: undefined } as Settings);
     try {
@@ -114,8 +114,9 @@ const actions: Record<string, (arg: any) => unknown> = {
     throw new Error("The host did not answer in time.");
   },
   openJoined: () => {
-    const u = load().joined?.u;
-    return u ? shell.openExternal(u) : undefined;
+    const { joined, myName = "" } = load();
+    // The page takes the name from the link, so it is not typed a second time.
+    return joined ? shell.openExternal(`${joined.u}/#name=${encodeURIComponent(myName)}`) : undefined;
   },
 };
 

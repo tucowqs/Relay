@@ -27,7 +27,6 @@ export const messageBody = z.strictObject({
 });
 export const humanMessageBody = z.strictObject({
   project,
-  username: name,
   to: name.nullish(),
   body: z.string().trim().min(1).max(4_000),
 });

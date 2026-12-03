@@ -57,7 +57,11 @@ function list(id, items, render, empty) {
   $(id).replaceChildren(...(items.length ? items.map(render) : [el("li", "meta", empty)]));
 }
 
+// People show as their name; what their Claude sends shows as "name's Claude".
+const sender = (from) => (from.endsWith(" (human)") ? from.slice(0, -" (human)".length) : `${from}'s Claude`);
+
 function render(state) {
+  $("text").placeholder = `Message as ${state.you} (Ctrl+Enter sends)`;
   $("join-code").hidden = !state.join_code;
   $("join-code").textContent = `Join code: ${state.join_code}`;
   $("project").replaceChildren(...state.projects.map((p) => new Option(p, p, false, p === state.project)));
@@ -97,7 +101,7 @@ function render(state) {
     feed.dataset.signature = signature;
     list("messages", state.messages, (m) => {
       const li = el("li");
-      li.append(el("div", "meta", `${m.from} → ${m.to ?? "everyone"} · ${when(m.created_at)}`), el("div", "body", m.body));
+      li.append(el("div", "meta", `${sender(m.from)} → ${m.to ?? "everyone"} · ${when(m.created_at)}`), el("div", "body", m.body));
       return li;
     }, "No messages");
     if (atBottom) feed.scrollTop = feed.scrollHeight;
@@ -132,7 +136,10 @@ async function refresh() {
   }
 }
 
-$("viewer").value = localStorage.getItem("username") ?? "";
+// A link from the app carries the name entered there, which cannot be changed here.
+const appName = new URLSearchParams(location.hash.slice(1)).get("name");
+$("viewer").value = appName || (localStorage.getItem("username") ?? "");
+$("viewer").readOnly = !!appName;
 $("login").addEventListener("submit", async (event) => {
   event.preventDefault();
   const note = $("login-error");
@@ -158,7 +165,6 @@ $("login").addEventListener("submit", async (event) => {
     }
     note.textContent = "";
     localStorage.setItem("username", username);
-    $("username").value = username;
     await refresh();
   } catch (e) {
     note.textContent = e.message;
@@ -172,7 +178,6 @@ $("logout").addEventListener("click", async () => {
 });
 $("project").addEventListener("change", refresh);
 
-$("username").value = localStorage.getItem("username") ?? "";
 $("compose").addEventListener("submit", async (event) => {
   event.preventDefault();
   const status = $("send-status");
@@ -180,15 +185,13 @@ $("compose").addEventListener("submit", async (event) => {
   $("send").disabled = true;
   status.textContent = "";
   try {
-    const username = $("username").value.trim();
     const res = await fetch("/api/human-message", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ project: $("project").value, username, to: $("to").value || null, body: $("text").value }),
+      body: JSON.stringify({ project: $("project").value, to: $("to").value || null, body: $("text").value }),
     });
     if (res.status === 401) return showLogin();
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Not sent");
-    localStorage.setItem("username", username);
     $("text").value = "";
     status.textContent = "Sent";
     await refresh();

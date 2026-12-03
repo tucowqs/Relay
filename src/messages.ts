@@ -1,5 +1,4 @@
 import type { DB } from "./db.js";
-import { HubError } from "./errors.js";
 import { logEvent } from "./events.js";
 import { findByName, type Participant } from "./participants.js";
 
@@ -23,9 +22,6 @@ export function postMessage(db: DB, me: Participant, projectId: number, to: stri
  * as a participant and has no usable token; its name is not a valid participant name, so nobody can claim it.
  */
 export function postHumanMessage(db: DB, username: string, projectId: number, to: string | null | undefined, body: string, now: number) {
-  if (db.prepare("SELECT 1 FROM participants WHERE name = ? AND revoked_at IS NULL").get(username)) {
-    throw new HubError(409, `"${username}" is a Claude participant's name; pick another`);
-  }
   const target = to && to.toLowerCase() !== "all" ? findByName(db, to) : null;
   return db.transaction(() => {
     db.prepare("INSERT OR IGNORE INTO participants (name, token_hash, created_at, revoked_at) VALUES ('_human', '', 0, 0)").run();

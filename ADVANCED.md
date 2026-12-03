@@ -92,7 +92,7 @@ Bearer token required for all writes: `POST /api/claim | heartbeat | release | m
 Reads (token, or dashboard session except the inbox): `GET /api/who-is-on?path= | inbox | handoffs?limit= | events?since=`.
 All accept an optional `project`.
 
-A dashboard session may also `POST /api/human-message { username, to?, body }`; these arrive labelled `name (human)`.
+A dashboard session may also `POST /api/human-message { to?, body }`; these arrive labelled `name (human)`, using the name the viewer was let in under (the host's is the name in the app, or `HUB_NAME` for the command-line hub, default `host`).
 
 ## Join codes and the public list
 

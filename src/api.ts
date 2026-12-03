@@ -13,6 +13,8 @@ export interface Ctx {
   db: DB;
   now: () => number;
   hasSession: (req: Request) => boolean;
+  /** The name a dashboard session was let in under. */
+  viewer: (req: Request) => string | undefined;
   lastSeen: Map<number, number>;
   /** The one project being hosted. It overrides whatever a client asks for, so stale settings cannot split the team. */
   activeProject?: string;

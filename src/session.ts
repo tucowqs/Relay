@@ -9,15 +9,19 @@ const SESSION_MS = 12 * 60 * 60 * 1000;
  * Dashboard sessions, with no passwords: the host approves each viewer (join.ts), and the host's own computer signs in
  * with a random key that only exists while the hub runs. Sessions live in memory, so a restart logs everyone out.
  */
-export function createSessions(ownerKey: string | undefined, now: () => number) {
+export function createSessions(ownerKey: string | undefined, now: () => number, ownerName = "host") {
   const sessions = new Map<string, { until: number; who: string }>(); // keyed by sha256(id)
 
   const sessionId = (req: Request) => new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(req.headers.cookie ?? "")?.[1];
 
-  function isValid(req: Request): boolean {
+  /** The name this viewer was let in under; it is the only name they can send messages as. */
+  function who(req: Request): string | undefined {
     const id = sessionId(req);
-    return !!id && (sessions.get(sha256(id))?.until ?? 0) > now();
+    const s = id ? sessions.get(sha256(id)) : undefined;
+    return s && s.until > now() ? s.who : undefined;
   }
+
+  const isValid = (req: Request) => who(req) !== undefined;
 
   const cookie = (req: Request, value: string, maxAge: number) =>
     `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}` +
@@ -25,13 +29,13 @@ export function createSessions(ownerKey: string | undefined, now: () => number) 
 
   function start(req: Request, res: Response, who: string): void {
     const id = randomBytes(32).toString("base64url");
-    sessions.set(sha256(id), { until: now() + SESSION_MS, who: who.toLowerCase() });
+    sessions.set(sha256(id), { until: now() + SESSION_MS, who });
     res.setHeader("Set-Cookie", cookie(req, id, SESSION_MS / 1000));
   }
 
   /** Signs out everyone approved under this name. */
   function drop(who: string): void {
-    for (const [id, s] of sessions) if (s.who === who.toLowerCase()) sessions.delete(id);
+    for (const [id, s] of sessions) if (s.who.toLowerCase() === who.toLowerCase()) sessions.delete(id);
   }
 
   function routes(router: Router): void {
@@ -40,7 +44,7 @@ export function createSessions(ownerKey: string | undefined, now: () => number) 
       if (!ownerKey || req.headers["cf-connecting-ip"] || req.query.key !== ownerKey) {
         return void res.status(403).json({ error: "Forbidden" });
       }
-      start(req, res, "");
+      start(req, res, ownerName);
       res.redirect("/");
     });
 
@@ -52,6 +56,6 @@ export function createSessions(ownerKey: string | undefined, now: () => number) 
     });
   }
 
-  return { isValid, start, drop, routes };
+  return { isValid, who, start, drop, routes };
 }
 export type Sessions = ReturnType<typeof createSessions>;

@@ -103,7 +103,7 @@ export function createHost(dbFile: string, onChange: () => void) {
     onChange();
   }
 
-  async function start(project: string, listPublicly = false, preferredCode?: string): Promise<void> {
+  async function start(project: string, myName: string, listPublicly = false, preferredCode?: string): Promise<void> {
     if (server) return;
     if (!directoryUrl()) throw new Error(NO_DIRECTORY);
     findCloudflared(); // fail before opening anything
@@ -116,7 +116,7 @@ export function createHost(dbFile: string, onChange: () => void) {
       onChange,
     });
     const nextKey = randomBytes(32).toString("base64url");
-    const nextSessions = createSessions(nextKey, Date.now);
+    const nextSessions = createSessions(nextKey, Date.now, myName);
     const next = createApp({ db: d, join: nextJoin, sessions: nextSessions, activeProject: project, joinCode: () => code }).listen(PORT, "127.0.0.1");
     await new Promise<void>((resolve, reject) => {
       next.once("listening", resolve);

@@ -28,6 +28,7 @@ export function dashboardRoutes(router: Router, ctx: Ctx): void {
     }[];
     const t = now();
     res.json(redactDeep({
+      you: ctx.viewer(req),
       projects,
       project: project ?? null,
       join_code: ctx.joinCode?.() ?? null,
@@ -43,9 +44,10 @@ export function dashboardRoutes(router: Router, ctx: Ctx): void {
 
   // The only write a dashboard session may make. Participant tokens use /api/message instead.
   router.post("/api/human-message", (req, res) => {
-    if (!hasSession(req)) throw new HubError(401, "Log in first");
+    const who = ctx.viewer(req);
+    if (who === undefined) throw new HubError(401, "Log in first");
     const b = humanMessageBody.parse(req.body);
-    res.json({ id: postHumanMessage(db, b.username, projectId(ctx, b.project), b.to, b.body, now()) });
+    res.json({ id: postHumanMessage(db, who, projectId(ctx, b.project), b.to, b.body, now()) });
   });
 
   // Change notifications only; the page refetches /api/state. Polling the DB also catches CLI writes.

@@ -61,21 +61,21 @@ test("dashboard: login cookie, redacted state, SSE, logout, owner link", async (
 test("dashboard: a logged-in human can send messages", async () => {
   const hub = await startHub();
   try {
-    const msg = { username: "Derek", body: "hello" };
+    const msg = { body: "hello" };
     assert.equal((await hub.call("/api/human-message", undefined, msg)).status, 401);
     assert.equal((await hub.call("/api/human-message", hub.tokens.alice, msg)).status, 401);
     const cookie = await hub.login();
     const send = (body: object) => hub.call("/api/human-message", undefined, body, cookie);
 
     assert.equal((await send(msg)).status, 200);
-    assert.equal((await send({ username: "Derek", to: "bob", body: "just bob" })).status, 200);
-    assert.equal((await send({ username: "ALICE", body: "x" })).status, 409);
-    assert.equal((await send({ username: "_human", body: "x" })).status, 400);
-    assert.equal((await send({ username: "Derek", body: "   " })).status, 400);
-    assert.equal((await send({ username: "Derek", to: "nobody", body: "x" })).status, 404);
+    assert.equal((await send({ to: "bob", body: "just bob" })).status, 200);
+    // The name comes from the session; a request cannot choose one.
+    assert.equal((await send({ username: "Mallory", body: "x" })).status, 400);
+    assert.equal((await send({ body: "   " })).status, 400);
+    assert.equal((await send({ to: "nobody", body: "x" })).status, 404);
 
     const alice = (await hub.call("/api/inbox", hub.tokens.alice)).data.messages;
-    assert.deepEqual(alice.map((m: any) => [m.from, m.body]), [["Derek (human)", "hello"]]);
+    assert.deepEqual(alice.map((m: any) => [m.from, m.body]), [["host (human)", "hello"]]);
     const bob = (await hub.call("/api/inbox", hub.tokens.bob)).data.messages;
     assert.deepEqual(bob.map((m: any) => m.body), ["hello", "just bob"]);
     const state = (await hub.call("/api/state", undefined, undefined, cookie)).data;

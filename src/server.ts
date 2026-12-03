@@ -7,7 +7,7 @@ const port = Number(process.env.PORT || 8787);
 const ownerKey = randomBytes(32).toString("base64url");
 const db = openDb();
 // Localhost only: the outside world comes in through cloudflared.
-createApp({ db, ownerKey }).listen(port, "127.0.0.1", (err?: Error) => {
+createApp({ db, ownerKey, ownerName: process.env.HUB_NAME }).listen(port, "127.0.0.1", (err?: Error) => {
   if (err) {
     console.error(`Could not listen on port ${port}: ${err.message}`);
     process.exit(1);
