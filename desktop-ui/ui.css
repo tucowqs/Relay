@@ -10,8 +10,6 @@ label { display: block; margin-bottom: .6rem; }
 label input { display: block; width: 100%; box-sizing: border-box; margin-top: .2rem; }
 label.check input { display: inline; width: auto; margin: 0 .4rem 0 0; }
 input, button { font: inherit; padding: .4rem .7rem; }
-.row { display: flex; gap: .5rem; margin-top: .4rem; }
-.row input { flex: 1; min-width: 0; }
 .hint { opacity: .65; font-size: .85em; }
 #message { min-height: 1.4em; margin: .5rem 0 0; font-weight: 600; }
 #message.error { color: #e5484d; }

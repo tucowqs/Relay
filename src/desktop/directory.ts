@@ -3,14 +3,15 @@ import path from "node:path";
 import { z } from "zod";
 import { ROOT } from "../db.js";
 
-/** The public server list (directory/worker.js). Set "directoryUrl" in package.json before building. */
+/** The server directory (directory/worker.js). Set "directoryUrl" in package.json before building. */
 export const directoryUrl = (): string =>
   String(process.env.HUB_DIRECTORY ?? JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")).directoryUrl ?? "")
     .replace(/\/+$/, "");
 
 // Anyone can publish to the list, so only quick-tunnel links are ever contacted.
 export const tunnelUrl = z.string().regex(/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/);
-const entry = z.object({ name: z.string().min(1).max(40), url: tunnelUrl });
+export const joinCode = z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code");
+const entry = z.object({ name: z.string().min(1).max(40), url: tunnelUrl, code: joinCode });
 export type Server = z.infer<typeof entry>;
 
 async function request(url: string, init: RequestInit = {}): Promise<any> {
@@ -22,15 +23,26 @@ async function request(url: string, init: RequestInit = {}): Promise<any> {
 const post = (url: string, body: object) =>
   request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
+export const NO_DIRECTORY = "This build has no server directory set up.";
+
+export async function findServer(code: string): Promise<Server> {
+  const base = directoryUrl();
+  if (!base) throw new Error(NO_DIRECTORY);
+  return entry.parse(await request(`${base}/lookup?code=${joinCode.parse(code)}`));
+}
+
 export async function listServers(): Promise<Server[]> {
   const base = directoryUrl();
-  if (!base) throw new Error("This build has no server list set up yet.");
+  if (!base) throw new Error(NO_DIRECTORY);
   const { servers } = await request(`${base}/servers`);
   return z.array(z.unknown()).max(200).parse(servers).flatMap((s) => entry.safeParse(s).data ?? []);
 }
 
-export const announce = (id: string, secret: string, name: string, url: string) =>
-  post(`${directoryUrl()}/announce`, { id, secret, name, url });
+/** Registers or refreshes a hub and returns its join code. */
+export async function announce(server: { id: string; secret: string; name: string; url: string; public: boolean; code?: string }) {
+  const reply = await post(`${directoryUrl()}/announce`, server);
+  return z.object({ code: joinCode }, "The server directory is out of date").parse(reply).code;
+}
 export const unannounce = (id: string, secret: string) => post(`${directoryUrl()}/remove`, { id, secret });
 
 export const requestJoin = async (url: string, username: string) =>

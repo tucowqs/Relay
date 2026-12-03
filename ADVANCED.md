@@ -94,18 +94,18 @@ All accept an optional `project`.
 
 A dashboard session may also `POST /api/human-message { username, to?, body }`; these arrive labelled `name (human)`.
 
-## Public server list
+## Join codes and the public list
 
-Hosts who tick **Show on the public server list** appear under Join > Active servers. A joiner clicks one, enters a name, and the host presses Approve.
+Every hosted server gets a 6-digit code from the directory. Hosts who tick **Show on the public server list** also appear under Join > Public servers. A joiner enters the code and a name, and the host presses Approve.
 
-Deploy the directory once (free Cloudflare account), put the printed URL in `directoryUrl` in `package.json`, then run `npm run exe`:
+Deploy the directory (free Cloudflare account), put the printed URL in `directoryUrl` in `package.json`, then run `npm run exe`. Redeploy whenever `directory/worker.js` changes:
 
 ```powershell
 cd directory
 npx wrangler deploy
 ```
 
-The list is public and unauthenticated: anyone can publish any name. Nobody gets access without the host approving.
+The list is public and unauthenticated: anyone can publish any name. Codes can be guessed (lookups are limited to 20 a minute per address), so a private server is unlisted, not secret. Nobody gets access without the host approving.
 
 ## Tests
 

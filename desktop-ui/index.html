@@ -15,75 +15,45 @@
 
   <section id="host">
     <div class="card">
-      <h2>1. Start hosting</h2>
-      <label>Project name <input id="project"></label>
+      <h2>Start hosting</h2>
+      <label>Your name <input id="my-name" maxlength="40"></label>
+      <label>Project name <input id="project" maxlength="40"></label>
       <label class="check"><input id="list-publicly" type="checkbox"> Show on the public server list</label>
-      <p class="hint">Listed servers appear under the project name. Nobody gets in until you press Approve.</p>
+      <p class="hint">Public or private, friends can ask to join with your 6-digit code, shown on the dashboard. Nobody gets in until you press Approve.</p>
       <button id="start">Start</button>
       <button id="stop">Stop</button>
+      <button id="dashboard">Open dashboard</button>
       <p id="status"></p>
-      <p id="listed" class="hint"></p>
+      <p id="code-problem" class="hint"></p>
       <ul id="requests"></ul>
-      <div id="link-row" class="row">
-        <input id="link" readonly aria-label="Public link">
-        <button id="copy-link">Copy link</button>
-        <button id="dashboard">Open dashboard</button>
-      </div>
-      <p class="hint">The link changes every time you start. Send friends the new one.</p>
-    </div>
-    <div class="card">
-      <h2>2. Connect your own Claude Code</h2>
-      <div class="row">
-        <input id="my-name" placeholder="Your name" aria-label="Your name">
-        <button id="connect-me">Connect me</button>
-      </div>
-    </div>
-    <div class="card">
-      <h2>3. Invite friends</h2>
-      <div class="row">
-        <input id="friend" placeholder="Friend's name" aria-label="Friend's name">
-        <button id="invite">Create invite</button>
-      </div>
-      <div id="invite-row" class="row" hidden>
-        <input id="invite-code" readonly aria-label="Invite code">
-        <button id="copy-invite">Copy invite</button>
-      </div>
-      <p class="hint">Send the invite privately: anyone holding it gets in without approval. Inviting a name again replaces their old invite.</p>
       <ul id="people"></ul>
     </div>
   </section>
 
   <section id="join" hidden>
     <div class="card">
-      <h2>Active servers</h2>
-      <button id="refresh-servers">Refresh</button>
-      <p id="servers-note" class="hint"></p>
-      <ul id="servers"></ul>
-      <form id="server-form" hidden>
-        <p>Join <strong id="server-name"></strong></p>
+      <h2>Join with a code</h2>
+      <form id="join-form">
         <label>Your name <input id="server-user" required maxlength="40"></label>
-        <p class="hint">Anyone can list a server, under any name. Only join one your friend told you about.</p>
+        <label>6-digit code <input id="code" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}"></label>
         <button id="server-join">Ask to join</button>
       </form>
     </div>
     <div class="card">
-      <h2>Join a friend's hub</h2>
-      <label>Invite code from the host <input id="code" type="password"></label>
-      <button id="join-button">Join</button>
+      <h2>Public servers</h2>
+      <button id="refresh-servers">Refresh</button>
+      <p id="servers-note" class="hint"></p>
+      <ul id="servers"></ul>
+      <p class="hint">Anyone can list a server, under any name. Only join one your friend told you about.</p>
     </div>
     <div class="card" id="joined" hidden>
       <h2>Joined</h2>
-      <p>Current link: <span id="joined-url"></span></p>
+      <p id="joined-note"></p>
       <button id="open-joined">Open dashboard</button>
-      <label>Host restarted? Paste the new link <input id="new-link" placeholder="https://....trycloudflare.com"></label>
-      <button id="relink">Update link</button>
+      <p class="hint">If the host restarts, ask to join again with their code.</p>
     </div>
   </section>
 
-  <div class="card">
-    <h2>Teach your Claude the rules</h2>
-    <button id="instructions">Choose Roblox project folder</button>
-  </div>
   <script src="ui.js"></script>
 </body>
 </html>

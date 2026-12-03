@@ -58,6 +58,8 @@ function list(id, items, render, empty) {
 }
 
 function render(state) {
+  $("join-code").hidden = !state.join_code;
+  $("join-code").textContent = `Join code: ${state.join_code}`;
   $("project").replaceChildren(...state.projects.map((p) => new Option(p, p, false, p === state.project)));
 
   list("participants", state.participants, (p) => {

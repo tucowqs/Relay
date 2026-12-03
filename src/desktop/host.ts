@@ -7,7 +7,7 @@ import { createApp } from "../app.js";
 import { createSessions, type Sessions } from "../session.js";
 import { openDb, type DB } from "../db.js";
 import { createJoin } from "../join.js";
-import { announce, directoryUrl, unannounce } from "./directory.js";
+import { announce, directoryUrl, NO_DIRECTORY, unannounce } from "./directory.js";
 import { addParticipant, addProject } from "../participants.js";
 
 export const PORT = Number(process.env.PORT || 8787);
@@ -33,23 +33,24 @@ export function createHost(dbFile: string, onChange: () => void) {
   let sessions: Sessions | undefined;
   let ownerKey = "";
   let join: ReturnType<typeof createJoin> | undefined;
-  let listing: { id: string; secret: string; name: string; timer: NodeJS.Timeout } | undefined;
-  let listed: string | null = null;
+  let listing: { id: string; secret: string; name: string; public: boolean; code?: string; timer: NodeJS.Timeout } | undefined;
+  let code: string | null = null; // set once the directory has confirmed it
+  let codeProblem: string | null = null;
 
   async function publish(): Promise<void> {
     const mine = listing;
     if (!mine || !url) return;
-    let result: string;
+    const before = `${code} ${codeProblem}`;
     try {
-      await announce(mine.id, mine.secret, mine.name, url);
-      result = "Shown on the public server list.";
+      const confirmed = await announce({ id: mine.id, secret: mine.secret, name: mine.name, url, public: mine.public, code: mine.code });
+      if (listing !== mine) return;
+      mine.code = code = confirmed;
+      codeProblem = null;
     } catch (e) {
-      result = `Not on the public list: ${e instanceof Error ? e.message : "failed"}`;
+      if (listing !== mine) return;
+      codeProblem = `No join code yet: ${e instanceof Error ? e.message : "failed"}`;
     }
-    if (listing === mine && result !== listed) {
-      listed = result;
-      onChange();
-    }
+    if (before !== `${code} ${codeProblem}`) onChange();
   }
 
   const database = () => (db ??= openDb(dbFile));
@@ -90,7 +91,7 @@ export function createHost(dbFile: string, onChange: () => void) {
       void unannounce(listing.id, listing.secret).catch(() => {});
     }
     listing = undefined;
-    listed = null;
+    code = codeProblem = null;
     join = undefined;
     sessions = undefined;
     ownerKey = "";
@@ -102,9 +103,9 @@ export function createHost(dbFile: string, onChange: () => void) {
     onChange();
   }
 
-  async function start(project: string, listPublicly = false, listName = project): Promise<void> {
+  async function start(project: string, listPublicly = false, preferredCode?: string): Promise<void> {
     if (server) return;
-    if (listPublicly && !directoryUrl()) throw new Error("This build has no server list set up. Untick the public list.");
+    if (!directoryUrl()) throw new Error(NO_DIRECTORY);
     findCloudflared(); // fail before opening anything
     const d = database();
     if (!d.prepare("SELECT 1 FROM projects WHERE name = ?").get(project)) addProject(d, project);
@@ -116,7 +117,7 @@ export function createHost(dbFile: string, onChange: () => void) {
     });
     const nextKey = randomBytes(32).toString("base64url");
     const nextSessions = createSessions(nextKey, Date.now);
-    const next = createApp({ db: d, join: nextJoin, sessions: nextSessions, activeProject: project }).listen(PORT, "127.0.0.1");
+    const next = createApp({ db: d, join: nextJoin, sessions: nextSessions, activeProject: project, joinCode: () => code }).listen(PORT, "127.0.0.1");
     await new Promise<void>((resolve, reject) => {
       next.once("listening", resolve);
       next.once("error", () => reject(new Error(`Port ${PORT} is in use. Close the other hub first.`)));
@@ -125,10 +126,8 @@ export function createHost(dbFile: string, onChange: () => void) {
     join = nextJoin;
     sessions = nextSessions;
     ownerKey = nextKey;
-    if (listPublicly) {
-      listing = { id: randomBytes(12).toString("base64url"), secret: randomBytes(32).toString("base64url"), name: listName,
-        timer: setInterval(() => void publish(), 30_000) };
-    }
+    listing = { id: randomBytes(12).toString("base64url"), secret: randomBytes(32).toString("base64url"), name: project,
+      public: listPublicly, code: preferredCode, timer: setInterval(() => void publish(), 30_000) };
     problem = null;
     startTunnel();
     onChange();
@@ -147,7 +146,8 @@ export function createHost(dbFile: string, onChange: () => void) {
       running: !!server,
       url,
       problem,
-      listed,
+      code,
+      codeProblem,
       requests: join?.pending() ?? [],
       people: (d.prepare("SELECT name FROM participants WHERE revoked_at IS NULL ORDER BY name").all() as { name: string }[])
         .map((p) => p.name),

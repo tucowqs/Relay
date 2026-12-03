@@ -23,20 +23,18 @@ async function refresh() {
     $("project").value = s.project;
     $("my-name").value = s.myName;
     $("list-publicly").checked = s.listPublicly;
-    show(s.joinedUrl ? "join" : "host");
+    $("server-user").value = s.myName;
+    $("code").value = s.joinedCode ?? "";
+    show(s.joinedCode === null ? "host" : "join");
     filled = true;
   }
-  $("start").disabled = $("project").disabled = $("list-publicly").disabled = s.running;
-  $("stop").disabled = !s.running;
-  $("status").textContent = s.problem ?? (!s.running ? "Not hosting." : s.url ? "Hosting. Share this link:" : "Getting a public link...");
-  $("link-row").hidden = !s.running;
-  $("link").value = s.url ?? "";
-  $("copy-link").disabled = !s.url;
-  $("invite").disabled = !s.url;
-  $("connect-me").disabled = !s.running;
-  $("joined").hidden = !s.joinedUrl;
-  $("joined-url").textContent = s.joinedUrl ?? "";
-  $("listed").textContent = s.listed ?? "";
+  $("start").disabled = $("my-name").disabled = $("project").disabled = $("list-publicly").disabled = s.running;
+  $("stop").disabled = $("dashboard").disabled = !s.running;
+  $("status").textContent = s.problem ?? (!s.running ? "Not hosting."
+    : s.code ? "Hosting. Your join code is on the dashboard." : "Getting a join code...");
+  $("code-problem").textContent = s.codeProblem ?? "";
+  $("joined").hidden = s.joinedCode === null;
+  $("joined-note").textContent = s.joinedCode ? `Server code ${s.joinedCode}` : "";
   $("requests").replaceChildren(...s.requests.map((r) => {
     const li = document.createElement("li");
     const what = r.kind === "dashboard" ? "view the dashboard (read all messages and send)" : "connect their Claude";
@@ -89,32 +87,29 @@ function on(id, work) {
 }
 
 $("tab-host").onclick = () => show("host");
-let chosen = null;
 async function loadServers() {
   $("servers-note").textContent = "Loading...";
   const result = await window.hub.call("servers");
-  $("servers-note").textContent = !result.ok ? result.error : result.value.length ? "Click a server to join it." : "No active servers.";
+  $("servers-note").textContent = !result.ok ? result.error : result.value.length ? "Click a server to fill in its code." : "No public servers.";
   $("servers").replaceChildren(...(result.ok ? result.value : []).map((server) => {
     const li = document.createElement("li");
     const button = document.createElement("button");
-    button.textContent = `${server.name} (${server.url.slice(8).split(".")[0]})`;
+    button.textContent = `${server.name} (${server.code})`;
     button.onclick = () => {
-      chosen = server.url;
-      $("server-name").textContent = button.textContent;
-      $("server-form").hidden = false;
+      $("code").value = server.code;
+      $("server-user").focus();
     };
     li.append(button);
     return li;
   }));
 }
 $("refresh-servers").onclick = loadServers;
-$("server-form").onsubmit = async (event) => {
+$("join-form").onsubmit = async (event) => {
   event.preventDefault();
   $("server-join").disabled = true;
   say("Asking the host. Wait for them to approve...");
   try {
-    say(await call("joinServer", { url: chosen, username: $("server-user").value }));
-    $("server-form").hidden = true;
+    say(await call("joinServer", { code: $("code").value, username: $("server-user").value }));
   } catch { /* already shown */ }
   $("server-join").disabled = false;
   refresh();
@@ -122,20 +117,11 @@ $("server-form").onsubmit = async (event) => {
 // Join requests expire without an event, so keep the host's list current.
 setInterval(refresh, 15000);
 $("tab-join").onclick = () => { show("join"); loadServers(); };
-on("start", () => call("start", { project: $("project").value, listPublicly: $("list-publicly").checked }));
+on("start", async () => say(await call("start",
+  { project: $("project").value, myName: $("my-name").value, listPublicly: $("list-publicly").checked })));
 on("stop", () => call("stop"));
-on("copy-link", async () => { await call("copy", $("link").value); say("Link copied."); });
 on("dashboard", () => call("dashboard"));
-on("connect-me", async () => say(await call("connectMe", $("my-name").value)));
-on("invite", async () => {
-  $("invite-code").value = await call("invite", $("friend").value);
-  $("invite-row").hidden = false;
-});
-on("copy-invite", async () => { await call("copy", $("invite-code").value); say("Invite copied."); });
-on("join-button", async () => { say(await call("join", $("code").value)); $("code").value = ""; });
-on("relink", async () => { say(await call("relink", $("new-link").value)); $("new-link").value = ""; });
 on("open-joined", () => call("openJoined"));
-on("instructions", async () => say(await call("instructions")));
 
 window.hub.onChange(refresh);
 refresh();

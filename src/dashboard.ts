@@ -30,6 +30,7 @@ export function dashboardRoutes(router: Router, ctx: Ctx): void {
     res.json(redactDeep({
       projects,
       project: project ?? null,
+      join_code: ctx.joinCode?.() ?? null,
       participants: people.map((p) => {
         const seen = lastSeen.get(p.id);
         return { name: p.name, seconds_since_seen: seen === undefined ? null : Math.floor((t - seen) / 1000) };

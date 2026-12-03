@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, appendFileSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
@@ -13,21 +13,9 @@ export const hubUrl = z
   .transform((u) => u.replace(/\/+$/, ""))
   .refine((u) => /^(https:\/\/[a-z0-9.-]+|http:\/\/127\.0\.0\.1:\d+)$/i.test(u), "Enter the https:// link the host sent you");
 export const token = z.string().trim().regex(/^(rly|rbh)_[\w-]{20,100}$/, "That is not a hub token");
-const invite = z.object({ u: hubUrl, t: token, p: name.optional() });
-export type Invite = z.infer<typeof invite>;
-
-const PREFIX = "relay1.";
-export const makeInvite = (i: Invite) => PREFIX + Buffer.from(JSON.stringify(i)).toString("base64url");
-
-export function parseInvite(code: string): Invite {
-  const text = code.trim();
-  if (!text.startsWith(PREFIX)) throw new Error("That is not an invite code");
-  try {
-    return invite.parse(JSON.parse(Buffer.from(text.slice(PREFIX.length), "base64url").toString()));
-  } catch {
-    throw new Error("The invite code is damaged; ask the host for a new one");
-  }
-}
+/** What Claude Code needs to reach a hub: its address, a token and the project. */
+export const connection = z.object({ u: hubUrl, t: token, p: name.optional() });
+export type Connection = z.infer<typeof connection>;
 
 function findClaude(): string {
   const dirs = [path.join(os.homedir(), ".local", "bin"), ...(process.env.PATH ?? "").split(path.delimiter),
@@ -55,20 +43,10 @@ function run(args: string[]): Promise<void> {
 }
 
 /** Registers the MCP server. It runs on this app's own executable, so Node.js is not needed. */
-export async function connectClaude(i: Invite, execPath: string): Promise<void> {
+export async function connectClaude(i: Connection, execPath: string): Promise<void> {
   const env = [`HUB_URL=${i.u}`, `HUB_TOKEN=${i.t}`, "ELECTRON_RUN_AS_NODE=1", ...(i.p ? [`HUB_PROJECT=${i.p}`] : [])];
   await run(["mcp", "remove", "roblox-hub", "--scope", "user"]).catch(() => {}); // name before the rename
   await run(["mcp", "remove", "relay", "--scope", "user"]).catch(() => {}); // fine if absent
   await run(["mcp", "add", "relay", "--scope", "user", ...env.flatMap((e) => ["-e", e]),
     "--", execPath, path.join(ROOT, "dist", "src", "mcp.js")]);
-}
-
-/** Adds the working rules to <folder>/CLAUDE.md, once. */
-export function installInstructions(folder: string): string {
-  const template = readFileSync(path.join(ROOT, "CLAUDE.md.template"), "utf8");
-  const target = path.join(folder, "CLAUDE.md");
-  if (!existsSync(target)) writeFileSync(target, template);
-  else if (readFileSync(target, "utf8").match(/\((relay|roblox-hub)\)/)) return `${target} already has the hub rules.`;
-  else appendFileSync(target, `\n\n${template}`);
-  return `Hub rules added to ${target}`;
 }

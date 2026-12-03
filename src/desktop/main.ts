@@ -1,13 +1,13 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from "electron";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { z, ZodError } from "zod";
 import { ROOT } from "../db.js";
-import { revokeParticipant } from "../participants.js";
+import { findByToken, revokeParticipant } from "../participants.js";
 import { name } from "../schemas.js";
-import { connectClaude, hubUrl, installInstructions, makeInvite, parseInvite, type Invite } from "./claude.js";
-import { joinStatus, listServers, requestJoin, tunnelUrl } from "./directory.js";
+import { connectClaude, connection, type Connection } from "./claude.js";
+import { findServer, joinCode, joinStatus, listServers, requestJoin } from "./directory.js";
 import { createHost, LOCAL_URL } from "./host.js";
 
 if (process.env.HUB_APPDATA) app.setPath("userData", process.env.HUB_APPDATA); // used for testing
@@ -29,8 +29,11 @@ let window: BrowserWindow | undefined;
 const page = path.join(ROOT, "desktop-ui", "index.html");
 const data = (file: string) => path.join(app.getPath("userData"), file);
 
-// Settings hold the join token, so they are encrypted with Windows DPAPI.
-interface Settings { project?: string; listPublicly?: boolean; myName?: string; joined?: Invite }
+// Settings hold the hub tokens, so they are encrypted with Windows DPAPI.
+interface Settings {
+  project?: string; listPublicly?: boolean; myName?: string; myToken?: string; hostCode?: string;
+  joined?: Connection; joinedCode?: string;
+}
 function load(): Settings {
   try {
     return JSON.parse(safeStorage.decryptString(readFileSync(data("settings.bin"))));
@@ -42,45 +45,51 @@ const save = (change: Settings) =>
   writeFileSync(data("settings.bin"), safeStorage.encryptString(JSON.stringify({ ...load(), ...change })));
 
 const host = createHost(data("hub.db"), () => {
+  const { code } = host.status();
+  // Remembered so the same code is asked for next time.
+  if (code && code !== load().hostCode) save({ hostCode: code });
   if (window && !window.isDestroyed()) window.webContents.send("changed");
 });
+
+/** Points the host's own Claude Code at the hub. The token is reused so a running Claude Code keeps working. */
+async function connectHost(myName: string): Promise<void> {
+  const s = load();
+  const old = s.myToken ? findByToken(host.database(), s.myToken) : undefined;
+  const same = old?.name.toLowerCase() === myName.toLowerCase();
+  const myToken = same ? s.myToken! : host.issueToken(myName);
+  if (old && !same) revokeParticipant(host.database(), old.name); // the host renamed themselves
+  save({ myName, myToken });
+  await connectClaude({ u: LOCAL_URL, t: myToken, p: s.project }, process.execPath);
+  save({ joined: undefined, joinedCode: undefined });
+}
 
 const actions: Record<string, (arg: any) => unknown> = {
   state: () => {
     const s = load();
-    return { ...host.status(), project: s.project ?? "mygame", listPublicly: s.listPublicly ?? false, myName: s.myName ?? "",
-      joinedUrl: s.joined?.u ?? null };
+    const status = host.status();
+    const myName = s.myName ?? "";
+    return { ...status, people: status.people.filter((p) => p.toLowerCase() !== myName.toLowerCase()),
+      project: s.project ?? "mygame", listPublicly: s.listPublicly ?? false, myName,
+      joinedCode: s.joined ? s.joinedCode ?? "" : null };
   },
   async start(arg) {
-    const { project, listPublicly } = z.object({ project: name, listPublicly: z.boolean() }).parse(arg);
-    await host.start(project, listPublicly);
+    const { project, myName, listPublicly } = z.object({ project: name, myName: name, listPublicly: z.boolean() }).parse(arg);
+    if (myName.toLowerCase() === "all") throw new Error('"all" is reserved; use another name');
+    await host.start(project, listPublicly, load().hostCode);
     // Drop any passwords an older version saved.
     save({ project, listPublicly, password: undefined, joinPassword: undefined } as Settings);
+    try {
+      await connectHost(myName);
+    } catch (e) {
+      throw new Error(`Hosting, but your Claude Code was not connected. ${e instanceof Error ? e.message : ""}`);
+    }
+    return "Hosting. Restart Claude Code if this is your first time or you changed your name or project.";
   },
   stop: () => host.stop(),
   dashboard: () => shell.openExternal(host.dashboardUrl()),
-  copy: (text) => clipboard.writeText(z.string().max(5000).parse(text)),
-  invite(person) {
-    const { url, running } = host.status();
-    if (!running || !url) throw new Error("Wait for the public link before creating an invite.");
-    return makeInvite({ u: url, t: host.issueToken(name.parse(person)), p: load().project });
-  },
   revoke(person) {
     revokeParticipant(host.database(), name.parse(person));
     host.signOut(name.parse(person));
-  },
-  async connectMe(person) {
-    if (!host.isRunning()) throw new Error("Start the hub first.");
-    const myName = name.parse(person);
-    await connectClaude({ u: LOCAL_URL, t: host.issueToken(myName), p: load().project }, process.execPath);
-    save({ myName, joined: undefined });
-    return "Connected. Restart Claude Code to use it.";
-  },
-  async join(code) {
-    const joined = parseInvite(z.string().max(2000).parse(code));
-    await connectClaude(joined, process.execPath);
-    save({ joined });
-    return "Joined. Restart Claude Code to use it.";
   },
   servers: () => listServers(),
   decide(arg) {
@@ -88,7 +97,8 @@ const actions: Record<string, (arg: any) => unknown> = {
     host.decide(id, approve);
   },
   async joinServer(arg) {
-    const { url, username } = z.object({ url: tunnelUrl, username: name }).parse(arg);
+    const { code, username } = z.object({ code: joinCode, username: name }).parse(arg);
+    const { url } = await findServer(code);
     const request = await requestJoin(url, username);
     // Wait for the host to click Approve (requests expire after 10 minutes).
     for (let i = 0; i < 200; i++) {
@@ -96,28 +106,16 @@ const actions: Record<string, (arg: any) => unknown> = {
       const reply = await joinStatus(url, request.id, request.secret);
       if (reply.status === "denied") throw new Error("The host declined.");
       if (reply.status !== "approved") continue;
-      const joined = parseInvite(makeInvite({ u: url, t: reply.token, p: reply.project })); // validates the reply
+      const joined = connection.parse({ u: url, t: reply.token, p: reply.project }); // validates the reply
       await connectClaude(joined, process.execPath);
-      save({ joined });
+      save({ joined, joinedCode: code, myName: username });
       return "Approved and joined. Restart Claude Code to use it.";
     }
     throw new Error("The host did not answer in time.");
   },
-  async relink(link) {
-    const old = load().joined;
-    if (!old) throw new Error("Join with an invite code first.");
-    const joined = { ...old, u: hubUrl.parse(link) };
-    await connectClaude(joined, process.execPath);
-    save({ joined });
-    return "Link updated. Restart Claude Code.";
-  },
   openJoined: () => {
     const u = load().joined?.u;
     return u ? shell.openExternal(u) : undefined;
-  },
-  async instructions() {
-    const picked = await dialog.showOpenDialog(window!, { title: "Choose your Roblox project folder", properties: ["openDirectory"] });
-    return picked.canceled ? "" : installInstructions(picked.filePaths[0]!);
   },
 };
 
@@ -143,7 +141,7 @@ function createWindow(): void {
     if (!host.isRunning()) return;
     const choice = dialog.showMessageBoxSync(window!, {
       type: "question", buttons: ["Keep hosting", "Stop and quit"], defaultId: 0, cancelId: 0,
-      message: "You are hosting. Quitting disconnects everyone, and the link will change next time.",
+      message: "You are hosting. Quitting disconnects everyone, until you start again.",
     });
     if (choice === 0) e.preventDefault();
   });

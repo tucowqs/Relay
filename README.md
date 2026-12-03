@@ -10,21 +10,21 @@ Lets several people, each with their own Claude Code, work on one Roblox game. T
 ### Host
 
 1. Install cloudflared once, in PowerShell: `winget install --id Cloudflare.cloudflared`
-2. On the **Host** tab, enter a project name and press **Start**.
-3. Enter your name and press **Connect me**.
-4. For each friend, enter their name, press **Create invite** and send them the code privately.
+2. On the **Host** tab, enter your name and a project name, tick the public list if you want, and press **Start**. This also connects your Claude Code.
+3. Press **Open dashboard** to see your 6-digit join code. Give it to your friends.
+4. Press **Approve** when they ask to join.
 
 ### Friend
 
-On the **Join** tab, paste the invite code and press **Join**. Or pick the host's server from the public list (if the host ticked it) and wait for them to press **Approve**.
+On the **Join** tab, enter your name and the host's code (or click a server in the public list), then press **Ask to join** and wait for the host to approve.
 
 ### Both
 
-Press **Choose Roblox project folder**, then restart Claude Code.
+Restart Claude Code.
 
 ## Good to know
 
 - The host's PC must stay on and awake with Relay open.
-- The link changes each time the host restarts. Friends paste the new one under **Host restarted?** and press **Update link**.
+- If the host restarts, friends ask to join again with the code. The host's code stays the same unless someone else has taken it.
 
 Command-line setup, behaviour details and the API are in [ADVANCED.md](ADVANCED.md).

@@ -7,10 +7,10 @@ import { HubError } from "./errors.js";
 import { createSessions, type Sessions } from "./session.js";
 
 export function createApp(opts: { db: DB; ownerKey?: string; now?: () => number; join?: { routes: (r: express.Router, s: Sessions) => void };
-  sessions?: Sessions; activeProject?: string }) {
+  sessions?: Sessions; activeProject?: string; joinCode?: () => string | null }) {
   const now = opts.now ?? Date.now;
   const sessions = opts.sessions ?? createSessions(opts.ownerKey, now);
-  const ctx: Ctx = { db: opts.db, now, hasSession: sessions.isValid, lastSeen: new Map(), activeProject: opts.activeProject };
+  const ctx: Ctx = { db: opts.db, now, hasSession: sessions.isValid, lastSeen: new Map(), activeProject: opts.activeProject, joinCode: opts.joinCode };
 
   const app = express();
   app.disable("x-powered-by");

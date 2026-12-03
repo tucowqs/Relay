@@ -16,6 +16,8 @@ export interface Ctx {
   lastSeen: Map<number, number>;
   /** The one project being hosted. It overrides whatever a client asks for, so stale settings cannot split the team. */
   activeProject?: string;
+  /** The 6-digit code friends type to ask to join, once there is one. */
+  joinCode?: () => string | null;
 }
 
 export const projectId = ({ db, activeProject }: Ctx, requested?: string) => resolveProject(db, activeProject ?? requested);
