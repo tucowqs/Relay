@@ -87,8 +87,8 @@ function on(id, work) {
 }
 
 $("tab-host").onclick = () => show("host");
-async function loadServers() {
-  $("servers-note").textContent = "Loading...";
+async function loadServers(quiet) {
+  if (quiet !== true) $("servers-note").textContent = "Loading...";
   const result = await window.hub.call("servers");
   $("servers-note").textContent = !result.ok ? result.error : result.value.length ? "Click a server to fill in its code." : "No public servers.";
   $("servers").replaceChildren(...(result.ok ? result.value : []).map((server) => {
@@ -115,7 +115,11 @@ $("join-form").onsubmit = async (event) => {
   refresh();
 };
 // Join requests expire without an event, so keep the host's list current.
-setInterval(refresh, 15000);
+setInterval(() => {
+  refresh();
+  // A stale list offers codes that no longer exist.
+  if (!$("join").hidden) loadServers(true);
+}, 15000);
 $("tab-join").onclick = () => { show("join"); loadServers(); };
 on("start", async () => say(await call("start",
   { project: $("project").value, myName: $("my-name").value, listPublicly: $("list-publicly").checked })));

@@ -86,9 +86,10 @@ export function createHost(dbFile: string, onChange: () => void) {
     const child = tunnel;
     tunnel = undefined;
     child?.kill();
+    let removed: Promise<unknown> | undefined;
     if (listing) {
       clearInterval(listing.timer);
-      void unannounce(listing.id, listing.secret).catch(() => {});
+      removed = unannounce(listing.id, listing.secret).catch(() => {});
     }
     listing = undefined;
     code = codeProblem = null;
@@ -101,6 +102,7 @@ export function createHost(dbFile: string, onChange: () => void) {
     server?.close();
     server = undefined;
     onChange();
+    await removed; // quitting waits for this, or the dead server stays listed and keeps its code
   }
 
   async function start(project: string, myName: string, listPublicly = false, preferredCode?: string): Promise<void> {

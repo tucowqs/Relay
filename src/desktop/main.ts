@@ -154,5 +154,9 @@ app.on("second-instance", () => {
   window?.focus();
 });
 app.on("window-all-closed", () => app.quit());
-app.on("quit", () => void host.stop());
+app.once("will-quit", (e) => {
+  if (!host.isRunning()) return;
+  e.preventDefault();
+  void host.stop().finally(() => app.quit());
+});
 void app.whenReady().then(createWindow); // top-level await here would deadlock an ESM main process
