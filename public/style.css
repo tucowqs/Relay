@@ -1,0 +1,21 @@
+:root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent); }
+body { margin: 0; padding: 1rem; font: 14px/1.45 system-ui, sans-serif; }
+[hidden] { display: none !important; }
+h1 { font-size: 1.2rem; margin: 0; }
+h2 { font-size: 1rem; }
+#login { max-width: 18rem; margin: 15vh auto; display: grid; gap: .6rem; }
+input, select, button { font: inherit; padding: .35rem .6rem; }
+header { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
+#status { margin-left: auto; opacity: .7; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 1rem; align-items: start; }
+ul { list-style: none; padding: 0; margin: 0; }
+li, article { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .7rem; margin-bottom: .5rem; }
+#compose { display: grid; gap: .4rem; }
+#compose .row { display: flex; gap: .4rem; }
+#compose input { flex: 1; min-width: 0; }
+textarea { font: inherit; padding: .35rem .6rem; resize: vertical; }
+#messages { max-height: 55vh; overflow-y: auto; }
+.meta { opacity: .65; font-size: .85em; }
+.body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow-y: auto; }
+.path { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+h3 { font-size: .8rem; margin: .5rem 0 .1rem; opacity: .65; }

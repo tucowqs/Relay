@@ -1,0 +1,40 @@
+import { z } from "zod";
+export const studioPath = z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .transform((p) => p.replace(/^game\./, ""))
+    .refine((p) => p.length > 0 && !/[\\/]/.test(p) && !/\.(lua|luau)$/i.test(p), {
+    message: "Use a Studio path such as ServerScriptService.ShopService, not a file name on disk",
+});
+export const name = z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$/, "1-40 letters, digits, spaces, _ or -");
+const project = name.optional();
+const text = (max) => z.string().max(max);
+export const claimBody = z.strictObject({ project, path: studioPath, note: text(500).default(""), force: z.boolean().default(false) });
+export const pathBody = z.strictObject({ project, path: studioPath });
+export const messageBody = z.strictObject({
+    project,
+    to: name.nullish(), // omitted, null or "all" = everyone
+    body: text(100_000).min(1),
+});
+export const humanMessageBody = z.strictObject({
+    project,
+    username: name,
+    to: name.nullish(),
+    body: z.string().trim().min(1).max(4_000),
+});
+export const handoffBody = z.strictObject({
+    project,
+    summary: text(5_000).min(1),
+    changed_paths: z.array(studioPath).max(200),
+    unfinished: text(5_000),
+    verify_in_studio: text(5_000),
+});
+export const projectQuery = z.object({ project });
+export const whoQuery = z.object({ project, path: studioPath });
+export const handoffsQuery = z.object({ project, limit: z.coerce.number().int().min(1).max(100).default(10) });
+export const eventsQuery = z.object({ project, since: z.coerce.number().int().min(0).default(0) });

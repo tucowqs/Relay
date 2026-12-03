@@ -1,0 +1,61 @@
+import { HubError } from "./errors.js";
+import { logEvent } from "./events.js";
+export const CLAIM_TTL_MS = 10 * 60 * 1000;
+/** Deletes claims with no heartbeat for CLAIM_TTL_MS. Called before every claim read or write. */
+export function purgeExpired(db, now) {
+    const dead = db
+        .prepare(`DELETE FROM claims WHERE last_heartbeat <= ? RETURNING project_id, participant_id, path`)
+        .all(now - CLAIM_TTL_MS);
+    for (const c of dead) {
+        const p = db.prepare("SELECT name FROM participants WHERE id = ?").get(c.participant_id);
+        logEvent(db, c.project_id, "claim_expired", { path: c.path, by: p.name }, now);
+    }
+}
+export function listClaims(db, projectId, now, path) {
+    purgeExpired(db, now);
+    const rows = db
+        .prepare(`SELECT c.*, p.name AS holder FROM claims c JOIN participants p ON p.id = c.participant_id
+       WHERE c.project_id = ? AND p.revoked_at IS NULL ${path ? "AND c.path = ?" : ""} ORDER BY c.created_at`)
+        .all(...(path ? [projectId, path] : [projectId]));
+    return rows.map((r) => ({
+        ...r,
+        expires_in_seconds: Math.ceil((r.last_heartbeat + CLAIM_TTL_MS - now) / 1000),
+        held_seconds: Math.max(0, Math.floor((now - r.created_at) / 1000)),
+    }));
+}
+export function claim(db, me, projectId, path, note, force, now) {
+    return db.transaction(() => {
+        const current = listClaims(db, projectId, now, path)[0];
+        if (current && current.participant_id === me.id) {
+            db.prepare("UPDATE claims SET note = ?, last_heartbeat = ? WHERE id = ?").run(note, now, current.id);
+        }
+        else {
+            if (current && !force) {
+                throw new HubError(409, `${path} is already claimed by ${current.holder}`, {
+                    holder: current.holder, note: current.note, expires_in_seconds: current.expires_in_seconds,
+                });
+            }
+            if (current)
+                db.prepare("DELETE FROM claims WHERE id = ?").run(current.id);
+            db.prepare("INSERT INTO claims (project_id, participant_id, path, note, created_at, last_heartbeat) VALUES (?, ?, ?, ?, ?, ?)").run(projectId, me.id, path, note, now, now);
+            logEvent(db, projectId, current ? "claim_forced" : "claim", { path, by: me.name, note, from: current?.holder }, now);
+        }
+        return listClaims(db, projectId, now, path)[0];
+    }).immediate();
+}
+function requireOwn(db, me, projectId, path, now) {
+    const current = listClaims(db, projectId, now, path)[0];
+    if (!current || current.participant_id !== me.id) {
+        throw new HubError(404, `You do not hold a claim on ${path}${current ? ` (held by ${current.holder})` : ""}`);
+    }
+    return current;
+}
+export function heartbeat(db, me, projectId, path, now) {
+    const c = requireOwn(db, me, projectId, path, now);
+    db.prepare("UPDATE claims SET last_heartbeat = ? WHERE id = ?").run(now, c.id);
+}
+export function release(db, me, projectId, path, now) {
+    const c = requireOwn(db, me, projectId, path, now);
+    db.prepare("DELETE FROM claims WHERE id = ?").run(c.id);
+    logEvent(db, projectId, "release", { path, by: me.name }, now);
+}

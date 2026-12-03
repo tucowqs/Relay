@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+  <title>Relay</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body>
+  <nav>
+    <button id="tab-host" class="tab">Host</button>
+    <button id="tab-join" class="tab">Join</button>
+  </nav>
+  <p id="message" role="status"></p>
+
+  <section id="host">
+    <div class="card">
+      <h2>1. Start hosting</h2>
+      <label>Project name <input id="project"></label>
+      <label class="check"><input id="list-publicly" type="checkbox"> Show on the public server list</label>
+      <p class="hint">Listed servers appear under the project name. Nobody gets in until you press Approve.</p>
+      <button id="start">Start</button>
+      <button id="stop">Stop</button>
+      <p id="status"></p>
+      <p id="listed" class="hint"></p>
+      <ul id="requests"></ul>
+      <div id="link-row" class="row">
+        <input id="link" readonly aria-label="Public link">
+        <button id="copy-link">Copy link</button>
+        <button id="dashboard">Open dashboard</button>
+      </div>
+      <p class="hint">The link changes every time you start. Send friends the new one.</p>
+    </div>
+    <div class="card">
+      <h2>2. Connect your own Claude Code</h2>
+      <div class="row">
+        <input id="my-name" placeholder="Your name" aria-label="Your name">
+        <button id="connect-me">Connect me</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>3. Invite friends</h2>
+      <div class="row">
+        <input id="friend" placeholder="Friend's name" aria-label="Friend's name">
+        <button id="invite">Create invite</button>
+      </div>
+      <div id="invite-row" class="row" hidden>
+        <input id="invite-code" readonly aria-label="Invite code">
+        <button id="copy-invite">Copy invite</button>
+      </div>
+      <p class="hint">Send the invite privately: anyone holding it gets in without approval. Inviting a name again replaces their old invite.</p>
+      <ul id="people"></ul>
+    </div>
+  </section>
+
+  <section id="join" hidden>
+    <div class="card">
+      <h2>Active servers</h2>
+      <button id="refresh-servers">Refresh</button>
+      <p id="servers-note" class="hint"></p>
+      <ul id="servers"></ul>
+      <form id="server-form" hidden>
+        <p>Join <strong id="server-name"></strong></p>
+        <label>Your name <input id="server-user" required maxlength="40"></label>
+        <p class="hint">Anyone can list a server, under any name. Only join one your friend told you about.</p>
+        <button id="server-join">Ask to join</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Join a friend's hub</h2>
+      <label>Invite code from the host <input id="code" type="password"></label>
+      <button id="join-button">Join</button>
+    </div>
+    <div class="card" id="joined" hidden>
+      <h2>Joined</h2>
+      <p>Current link: <span id="joined-url"></span></p>
+      <button id="open-joined">Open dashboard</button>
+      <label>Host restarted? Paste the new link <input id="new-link" placeholder="https://....trycloudflare.com"></label>
+      <button id="relink">Update link</button>
+    </div>
+  </section>
+
+  <div class="card">
+    <h2>Teach your Claude the rules</h2>
+    <button id="instructions">Choose Roblox project folder</button>
+  </div>
+  <script src="ui.js"></script>
+</body>
+</html>

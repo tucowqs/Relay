@@ -1,0 +1,78 @@
+import * as claims from "./claims.js";
+import { HubError } from "./errors.js";
+import { eventsSince } from "./events.js";
+import { readHandoffs, writeHandoff } from "./handoffs.js";
+import { postMessage, readInbox } from "./messages.js";
+import { findByToken, resolveProject } from "./participants.js";
+import { redactDeep } from "./redact.js";
+import * as s from "./schemas.js";
+export const projectId = ({ db, activeProject }, requested) => resolveProject(db, activeProject ?? requested);
+export function apiRoutes(router, ctx) {
+    const { db, now, hasSession, lastSeen } = ctx;
+    function bearer(req) {
+        const token = /^Bearer (\S{1,200})$/i.exec(req.headers.authorization ?? "")?.[1];
+        const p = token ? findByToken(db, token) : undefined;
+        if (!p)
+            throw new HubError(401, "Missing, invalid or revoked token");
+        lastSeen.set(p.id, now());
+        return p;
+    }
+    /** Reads accept a participant token, or a dashboard session (returns null; output gets redacted). */
+    const reader = (req) => !req.headers.authorization && hasSession(req) ? null : bearer(req);
+    router.get("/api/project", (req, res) => {
+        const me = bearer(req);
+        const id = projectId(ctx, s.projectQuery.parse(req.query).project);
+        const { name } = db.prepare("SELECT name FROM projects WHERE id = ?").get(id);
+        res.json({ project: name, you: me.name });
+    });
+    router.post("/api/claim", (req, res) => {
+        const me = bearer(req);
+        const b = s.claimBody.parse(req.body);
+        res.json({ claim: claims.claim(db, me, projectId(ctx, b.project), b.path, b.note, b.force, now()) });
+    });
+    router.post("/api/heartbeat", (req, res) => {
+        const me = bearer(req);
+        const b = s.pathBody.parse(req.body);
+        claims.heartbeat(db, me, projectId(ctx, b.project), b.path, now());
+        res.json({ ok: true });
+    });
+    router.post("/api/release", (req, res) => {
+        const me = bearer(req);
+        const b = s.pathBody.parse(req.body);
+        claims.release(db, me, projectId(ctx, b.project), b.path, now());
+        res.json({ ok: true });
+    });
+    router.get("/api/who-is-on", (req, res) => {
+        const who = reader(req);
+        const q = s.whoQuery.parse(req.query);
+        const claim = claims.listClaims(db, projectId(ctx, q.project), now(), q.path)[0] ?? null;
+        res.json({ path: q.path, claim: who ? claim : redactDeep(claim) });
+    });
+    router.post("/api/message", (req, res) => {
+        const me = bearer(req);
+        const b = s.messageBody.parse(req.body);
+        res.json({ id: postMessage(db, me, projectId(ctx, b.project), b.to, b.body, now()) });
+    });
+    router.get("/api/inbox", (req, res) => {
+        const me = bearer(req);
+        const q = s.projectQuery.parse(req.query);
+        res.json({ messages: readInbox(db, me, projectId(ctx, q.project)) });
+    });
+    router.post("/api/handoff", (req, res) => {
+        const me = bearer(req);
+        const { project, ...handoff } = s.handoffBody.parse(req.body);
+        res.json({ id: writeHandoff(db, me, projectId(ctx, project), handoff, now()) });
+    });
+    router.get("/api/handoffs", (req, res) => {
+        const who = reader(req);
+        const q = s.handoffsQuery.parse(req.query);
+        const handoffs = readHandoffs(db, projectId(ctx, q.project), q.limit);
+        res.json({ handoffs: who ? handoffs : redactDeep(handoffs) });
+    });
+    router.get("/api/events", (req, res) => {
+        const who = reader(req);
+        const q = s.eventsQuery.parse(req.query);
+        const result = eventsSince(db, projectId(ctx, q.project), q.since, who?.name ?? null);
+        res.json(who ? result : redactDeep(result));
+    });
+}

@@ -1,0 +1,79 @@
+import express, { type Router } from "express";
+import path from "node:path";
+import { projectId, type Ctx } from "./api.js";
+import { listClaims, purgeExpired } from "./claims.js";
+import { ROOT } from "./db.js";
+import { HubError } from "./errors.js";
+import { readHandoffs } from "./handoffs.js";
+import { postHumanMessage, recentMessages } from "./messages.js";
+import { resolveProject } from "./participants.js";
+import { redactDeep } from "./redact.js";
+import { humanMessageBody, projectQuery } from "./schemas.js";
+
+export function dashboardRoutes(router: Router, ctx: Ctx): void {
+  const { db, now, hasSession, lastSeen, activeProject } = ctx;
+  router.use(express.static(path.join(ROOT, "public")));
+
+  router.get("/api/state", (req, res) => {
+    if (!hasSession(req)) throw new HubError(401, "Log in first");
+    const q = projectQuery.parse(req.query);
+    const all = (db.prepare("SELECT id, name FROM projects ORDER BY id").all() as { id: number; name: string }[]);
+    // While hosting, only the hosted project exists as far as anyone can see.
+    const hosted = activeProject ? resolveProject(db, activeProject) : undefined;
+    const projects = all.filter((p) => hosted === undefined || p.id === hosted).map((p) => p.name);
+    const project = activeProject ? projects[0] : q.project ?? projects[0];
+    const id = project ? resolveProject(db, project) : 0;
+    const people = db.prepare("SELECT id, name FROM participants WHERE revoked_at IS NULL ORDER BY name").all() as {
+      id: number; name: string;
+    }[];
+    const t = now();
+    res.json(redactDeep({
+      projects,
+      project: project ?? null,
+      participants: people.map((p) => {
+        const seen = lastSeen.get(p.id);
+        return { name: p.name, seconds_since_seen: seen === undefined ? null : Math.floor((t - seen) / 1000) };
+      }),
+      claims: listClaims(db, id, t),
+      messages: recentMessages(db, id),
+      handoffs: readHandoffs(db, id, 20),
+    }));
+  });
+
+  // The only write a dashboard session may make. Participant tokens use /api/message instead.
+  router.post("/api/human-message", (req, res) => {
+    if (!hasSession(req)) throw new HubError(401, "Log in first");
+    const b = humanMessageBody.parse(req.body);
+    res.json({ id: postHumanMessage(db, b.username, projectId(ctx, b.project), b.to, b.body, now()) });
+  });
+
+  // Change notifications only; the page refetches /api/state. Polling the DB also catches CLI writes.
+  router.get("/api/stream", (req, res) => {
+    if (!hasSession(req)) throw new HubError(401, "Log in first");
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    const version = () => {
+      purgeExpired(db, now());
+      return JSON.stringify(db.prepare(
+        `SELECT (SELECT MAX(id) FROM events) e, (SELECT COUNT(*) FROM participants WHERE revoked_at IS NULL) p,
+                (SELECT COUNT(*) FROM projects) j`,
+      ).get());
+    };
+    let last = version();
+    let ticks = 0;
+    res.write("data: ready\n\n");
+    const timer = setInterval(() => {
+      if (!hasSession(req)) return void res.end();
+      const v = version();
+      if (v !== last) {
+        last = v;
+        res.write("data: change\n\n");
+      } else if (++ticks % 15 === 0) res.write(": keepalive\n\n");
+    }, 1000);
+    res.on("close", () => clearInterval(timer));
+  });
+}

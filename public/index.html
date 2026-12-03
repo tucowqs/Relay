@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Relay</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <form id="login" hidden>
+    <h1>Relay</h1>
+    <label for="viewer">Your name</label>
+    <input id="viewer" maxlength="40" required>
+    <button id="ask">Ask the host to let you in</button>
+    <p id="login-error" role="alert"></p>
+  </form>
+
+  <main id="app" hidden>
+    <header>
+      <h1>Relay</h1>
+      <select id="project" aria-label="Project"></select>
+      <span id="status"></span>
+      <button id="logout" type="button">Log out</button>
+    </header>
+    <div class="grid">
+      <section><h2>Participants</h2><ul id="participants"></ul><h2>Claims</h2><ul id="claims"></ul></section>
+      <section><h2>Messages</h2><ul id="messages"></ul>
+        <form id="compose">
+          <div class="row">
+            <input id="username" placeholder="Your name" aria-label="Your name" maxlength="40" required>
+            <select id="to" aria-label="Send to"></select>
+          </div>
+          <textarea id="text" rows="3" maxlength="4000" placeholder="Write a message (Ctrl+Enter sends)" aria-label="Message" required></textarea>
+          <button id="send">Send</button>
+          <span id="send-status" role="status"></span>
+        </form>
+      </section>
+      <section><h2>Handoffs</h2><div id="handoffs"></div></section>
+    </div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
