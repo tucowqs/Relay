@@ -4,6 +4,16 @@ export class HubRequestError extends Error {
   }
 }
 
+/**
+ * Told to Claude whenever the hub cannot be used, so it can tell its user what to do. There is no token to look up:
+ * the Relay app writes the address and token into Claude Code's settings when the user joins or hosts.
+ */
+export const RECONNECT =
+  "To reconnect, tell your user: open the Relay app. If you are joining a friend, go to the Join tab, enter the host's " +
+  "6-digit code and your name, press Ask to join, and wait for the host to press Approve. If you are the host, press " +
+  "Start on the Host tab. Then restart Claude Code. The app saves the new address and token itself: do not look for a " +
+  "token or edit the settings by hand. (Command-line setup: see ADVANCED.md.)";
+
 export function createHubClient(hubUrl: string, token: string) {
   const base = new URL(hubUrl);
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
@@ -26,10 +36,17 @@ export function createHubClient(hubUrl: string, token: string) {
         signal: AbortSignal.timeout(20_000),
       });
     } catch {
-      throw new HubRequestError(0, `Cannot reach the hub at ${base.origin}. The tunnel URL changes on restart; ask the host for the current one.`);
+      throw new HubRequestError(0, `Cannot reach the hub at ${base.origin}. The host's Relay is closed, or it restarted and has a new address. ${RECONNECT}`);
     }
     const data: any = await res.json().catch(() => null);
-    if (!res.ok || !data) {
+    if (res.status === 401) {
+      throw new HubRequestError(401, `The hub no longer accepts this session's token: the host restarted, or removed you. ${RECONNECT}`);
+    }
+    // An answer that is not the hub's own JSON comes from the tunnel, which is still up while the hub behind it is gone.
+    if (!data) {
+      throw new HubRequestError(res.status, `The hub at ${base.origin} is not answering (HTTP ${res.status}). The host's Relay is closed, or it restarted and has a new address. ${RECONNECT}`);
+    }
+    if (!res.ok) {
       const details = data?.details ? ` ${JSON.stringify(data.details)}` : "";
       throw new HubRequestError(res.status, `${data?.error ?? `Hub returned HTTP ${res.status}`}${details}`);
     }

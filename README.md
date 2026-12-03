@@ -27,4 +27,8 @@ Restart Claude Code.
 - The host's PC must stay on and awake with Relay open.
 - If the host restarts, friends ask to join again with the code. The host's code stays the same unless someone else has taken it.
 
+## If Claude cannot connect
+
+There is no token to copy. The app saves the hub's address and your token into Claude Code when you press **Start** (host) or get approved (friend). If Claude says the token is not accepted or the hub cannot be reached, the host restarted: do your Host or Friend step again, then restart Claude Code.
+
 Command-line setup, behaviour details and the API are in [ADVANCED.md](ADVANCED.md).

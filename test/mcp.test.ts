@@ -1,10 +1,31 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { test } from "node:test";
 import { ROOT } from "../src/db.js";
+import { createHubClient } from "../src/hubClient.js";
 import { startHub } from "./helpers.js";
+
+test("a hub that cannot be used tells Claude how to reconnect", async () => {
+  const hub = await startHub();
+  // A tunnel whose hub is gone answers with its own error page instead of the hub's JSON.
+  const tunnel = createServer((_req, res) => res.writeHead(530).end("error code: 1033")).listen(0, "127.0.0.1");
+  await once(tunnel, "listening");
+  const reconnect = /open the Relay app.*Join tab.*restart Claude Code/s;
+  try {
+    await assert.rejects(createHubClient(hub.url, "rly_wrong")("/api/project", {}, "GET"), reconnect); // rejected token
+    const tunnelUrl = `http://127.0.0.1:${(tunnel.address() as AddressInfo).port}`;
+    await assert.rejects(createHubClient(tunnelUrl, hub.tokens.alice)("/api/project", {}, "GET"), reconnect);
+  } finally {
+    tunnel.close();
+    hub.close();
+  }
+  await assert.rejects(createHubClient(hub.url, hub.tokens.alice)("/api/project", {}, "GET"), reconnect); // hub gone
+});
 
 test("MCP stdio server wraps the API", async () => {
   const hub = await startHub();
