@@ -28,6 +28,7 @@ export function createHost(dbFile: string, onChange: () => void) {
   let server: Server | undefined;
   let tunnel: ChildProcess | undefined;
   let url: string | null = null;
+  let connected = false; // the address exists before the tunnel can carry anything
   let problem: string | null = null;
 
   let sessions: Sessions | undefined;
@@ -39,7 +40,7 @@ export function createHost(dbFile: string, onChange: () => void) {
 
   async function publish(): Promise<void> {
     const mine = listing;
-    if (!mine || !url) return;
+    if (!mine || !url || !connected) return;
     const before = `${code} ${codeProblem}`;
     try {
       const confirmed = await announce({ id: mine.id, secret: mine.secret, name: mine.name, url, public: mine.public, code: mine.code });
@@ -65,6 +66,9 @@ export function createHost(dbFile: string, onChange: () => void) {
       if (found && found !== url) {
         url = found;
         onChange();
+      }
+      if (!connected && url && tail.includes("Registered tunnel connection")) {
+        connected = true;
         void publish();
       }
     };
@@ -74,6 +78,7 @@ export function createHost(dbFile: string, onChange: () => void) {
       if (tunnel !== child) return; // stopped on purpose
       tunnel = undefined;
       url = null;
+      connected = false;
       const reason = tail.split("\n").filter((l) => / ERR |error/i.test(l)).at(-1)?.slice(0, 300);
       problem = `The tunnel stopped. Press Stop, then Start. ${reason ?? ""}`;
       onChange();
@@ -97,6 +102,7 @@ export function createHost(dbFile: string, onChange: () => void) {
     sessions = undefined;
     ownerKey = "";
     url = null;
+    connected = false;
     problem = null;
     server?.closeAllConnections();
     server?.close();

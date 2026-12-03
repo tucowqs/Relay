@@ -45,9 +45,25 @@ export async function announce(server: { id: string; secret: string; name: strin
 }
 export const unannounce = (id: string, secret: string) => post(`${directoryUrl()}/remove`, { id, secret });
 
+// A new tunnel's address takes a while to work everywhere. These errors mean nothing was sent, so asking again is safe.
+const NOT_SENT = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]);
+const notReady = (e: unknown) => NOT_SENT.has((e as { cause?: { code?: string } }).cause?.code ?? "");
+
+export async function whenReachable<T>(work: () => Promise<T>, tries = 20, waitMs = 3000): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await work();
+    } catch (e) {
+      if (!notReady(e)) throw e;
+      if (i >= tries) throw new Error("Could not reach the host. Wait a minute and try again.");
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+}
+
 export const requestJoin = async (url: string, username: string) =>
   z.object({ id: z.string().regex(/^[\w-]{1,40}$/), secret: z.string().regex(/^[\w-]{20,100}$/) })
-    .parse(await post(`${tunnelUrl.parse(url)}/api/join`, { username }));
+    .parse(await whenReachable(() => post(`${tunnelUrl.parse(url)}/api/join`, { username })));
 
 export const joinStatus = (url: string, id: string, secret: string) =>
   request(`${tunnelUrl.parse(url)}/api/join/${id}`, { headers: { "x-join-secret": secret } });

@@ -103,7 +103,11 @@ const actions: Record<string, (arg: any) => unknown> = {
     // Wait for the host to click Approve (requests expire after 10 minutes).
     for (let i = 0; i < 200; i++) {
       await new Promise((r) => setTimeout(r, 3000));
-      const reply = await joinStatus(url, request.id, request.secret);
+      // A dropped connection while waiting is not an answer, so keep asking. A reply with an error still ends it.
+      const reply = await joinStatus(url, request.id, request.secret).catch((e) => {
+        if (e instanceof TypeError || e?.name === "TimeoutError") return { status: "pending" };
+        throw e;
+      });
       if (reply.status === "denied") throw new Error("The host declined.");
       if (reply.status !== "approved") continue;
       const joined = connection.parse({ u: url, t: reply.token, p: reply.project }); // validates the reply
