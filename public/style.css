@@ -19,3 +19,8 @@ textarea { font: inherit; padding: .35rem .6rem; resize: vertical; }
 .body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow-y: auto; }
 .path { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 h3 { font-size: .8rem; margin: .5rem 0 .1rem; opacity: .65; }
+
+#offline { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 1rem; background: rgb(0 0 0 / 0.8); text-align: center; }
+#offline[hidden] { display: none; }
+#offline > div { max-width: 28rem; padding: 2rem 3rem; border: 3px solid #d33; border-radius: 12px; background: Canvas; color: CanvasText; }
+#offline h2 { margin-top: 0; font-size: 2rem; }

@@ -38,6 +38,14 @@
       <section><h2>Handoffs</h2><div id="handoffs"></div></section>
     </div>
   </main>
+  <div id="offline" role="alertdialog" aria-modal="true" aria-labelledby="offline-title" hidden>
+    <div>
+      <h2 id="offline-title">You're disconnected</h2>
+      <p>The host can't be reached.</p>
+      <button id="close-tab" type="button">Close tab</button>
+      <p id="close-note" role="status"></p>
+    </div>
+  </div>
   <script src="app.js"></script>
 </body>
 </html>

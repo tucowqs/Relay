@@ -15,6 +15,22 @@ let poll = null;
 let tick = null;
 let timers = []; // [element, epoch ms the claim started, by this browser's clock]
 
+let failures = 0;
+
+// Two failures in a row, so a single dropped request does not raise the alarm.
+function setReachable(ok) {
+  failures = ok ? 0 : failures + 1;
+  const offline = failures >= 2;
+  if (offline && $("offline").hidden) {
+    $("offline").hidden = false;
+    $("app").inert = true;
+    $("close-tab").focus();
+  } else if (ok) {
+    $("offline").hidden = true;
+    $("app").inert = false;
+  }
+}
+
 function stopLive() {
   source?.close();
   clearInterval(poll);
@@ -123,16 +139,21 @@ function render(state) {
 async function refresh() {
   const project = $("project").value;
   try {
-    const res = await fetch("/api/state" + (project ? `?project=${encodeURIComponent(project)}` : ""));
-    if (res.status === 401) return showLogin();
+    const res = await fetch("/api/state" + (project ? `?project=${encodeURIComponent(project)}` : ""), { signal: AbortSignal.timeout(8000) });
+    if (res.status === 401) {
+      setReachable(true);
+      return showLogin();
+    }
     if (!res.ok) throw new Error();
     const state = await res.json();
+    setReachable(true);
     $("login").hidden = true;
     $("app").hidden = false;
     render(state);
     if (!tick) startLive();
   } catch {
     $("status").textContent = "Hub unreachable";
+    if (!$("app").hidden) setReachable(false);
   }
 }
 
@@ -177,6 +198,11 @@ $("logout").addEventListener("click", async () => {
   showLogin();
 });
 $("project").addEventListener("change", refresh);
+$("close-tab").addEventListener("click", () => {
+  window.close();
+  // Browsers refuse to close some tabs; this only shows if the tab is still here.
+  setTimeout(() => ($("close-note").textContent = "Your browser blocked that. Press Ctrl+W to close the tab."), 300);
+});
 
 $("compose").addEventListener("submit", async (event) => {
   event.preventDefault();
