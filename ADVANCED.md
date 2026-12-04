@@ -19,7 +19,7 @@ npm run add-participant -- alice               # one per person (including you);
 
 ### Dashboard access
 
-There are no passwords. In the app, **Open dashboard** signs you in; anyone else enters a name on the page and you press Approve. With the command-line hub, `npm start` prints a link that works on your computer only (it has no approval screen, so others cannot view the dashboard).
+There are no passwords. The app shows the dashboard in its own window: the host is signed in on Start, and a friend's dashboard session comes with the approval that connects their Claude. Someone without the app can still open the hub's address in a browser, enter a name, and wait for you to press Approve. With the command-line hub, `npm start` prints a link that works on your computer only (it has no approval screen, so others cannot view the dashboard).
 
 ### Run (two terminals)
 
@@ -69,7 +69,7 @@ Equivalent JSON:
 }
 ```
 
-Keep a file containing your token out of shared folders. If the host has more than one project, also set `HUB_PROJECT`.
+Keep a file containing your token out of shared folders. If the host has more than one project, also set `HUB_PROJECT`. `HUB_WATCH` sets the watchdog: `questions` (the default), `handoffs` (also pick up unfinished handoffs) or `off`.
 
 3. Copy `CLAUDE.md.template` into your Roblox project folder as `CLAUDE.md` (append it if you already have one), and start Claude Code from that folder.
 4. When the URL changes: `claude mcp remove relay --scope user`, add it again, restart Claude Code.
@@ -81,15 +81,17 @@ The host uses the same steps, and may use `HUB_URL=http://127.0.0.1:8787`, which
 - A claim expires 10 minutes after its last heartbeat. The MCP server heartbeats its session's claims every 2 minutes, so they last while Claude Code is open. After restarting Claude Code, claim again to resume heartbeats.
 - Claims are advisory: the hub cannot stop an edit in Studio.
 - `read_inbox` returns up to 100 messages and marks them read.
+- The watchdog: each MCP server asks the hub every 5 seconds for new questions, answers and handoffs (`GET /api/watch`) and pushes them into its session as a Claude Code channel (a research preview; the session must be started with `--dangerously-load-development-channels server:relay`). Without that flag the pushes are ignored. Nothing is marked read by the watchdog, so a question also shows up in `read_inbox`.
 - Dashboard: Cloudflare quick tunnels do not support Server-Sent Events, so over the tunnel the page falls back to polling every 3 seconds. On localhost it uses SSE.
 - Dashboard viewers see **all** messages, including direct ones. Participants' API reads only expose their own.
 - Secret redaction on the dashboard is best-effort pattern matching. Do not post secrets. The database stores messages unredacted in `data/hub.db`.
-- Dashboard sessions last 12 hours and end when the hub restarts. Each address may ask for access 10 times per 15 minutes.
+- Dashboard sessions end 12 hours after they were last used, and when the hub restarts. Each address may ask for access 10 times per 15 minutes.
 
 ## API
 
 Bearer token required for all writes: `POST /api/claim | heartbeat | release | message | handoff`.
 Reads (token, or dashboard session except the inbox): `GET /api/who-is-on?path= | inbox | handoffs?limit= | events?since=`.
+`POST /api/message` takes `kind`: `note` (default), `question` or `answer` (needs `to`). `GET /api/watch?after_message=&after_handoff=` (token only) returns questions, answers and other people's handoffs after those ids; without them it returns only the ids to start from.
 All accept an optional `project`.
 
 A dashboard session may also `POST /api/human-message { to?, body }`; these arrive labelled `name (human)`, using the name the viewer was let in under (the host's is the name in the app, or `HUB_NAME` for the command-line hub, default `host`).

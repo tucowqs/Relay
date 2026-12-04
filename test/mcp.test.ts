@@ -7,7 +7,9 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { test } from "node:test";
 import { ROOT } from "../src/db.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createHubClient } from "../src/hubClient.js";
+import { createMcpServer } from "../src/mcpServer.js";
 import { startHub } from "./helpers.js";
 
 test("a hub that cannot be used tells Claude how to reconnect", async () => {
@@ -27,6 +29,44 @@ test("a hub that cannot be used tells Claude how to reconnect", async () => {
   await assert.rejects(createHubClient(hub.url, hub.tokens.alice)("/api/project", {}, "GET"), reconnect); // hub gone
 });
 
+test("the watchdog pushes questions, answers and (only when the user allows) handoffs into the session", async () => {
+  const hub = await startHub();
+  const pushed: { content: string; meta: { kind: string; from: string } }[] = [];
+  const connect = async (token: string, watch: "questions" | "handoffs") => {
+    const { server, stop } = createMcpServer({ url: hub.url, token, watch, watchMs: 20 });
+    const [toClient, toServer] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test", version: "1" });
+    client.fallbackNotificationHandler = async (n) => void pushed.push(n.params as never);
+    await Promise.all([server.connect(toServer), client.connect(toClient)]);
+    assert.ok(client.getServerCapabilities()?.experimental?.["claude/channel"]);
+    return { client, stop };
+  };
+  const alice = await connect(hub.tokens.alice, "questions");
+  const bob = await connect(hub.tokens.bob, "handoffs");
+  const settle = () => new Promise((r) => setTimeout(r, 150));
+  try {
+    await settle(); // both have their starting cursors
+    await alice.client.callTool({ name: "ask_everyone", arguments: { question: "anyone have a coin mesh?" } });
+    await settle();
+    await bob.client.callTool({ name: "answer", arguments: { to: "alice", body: "use 123" } });
+    const handoff = { summary: "s", changed_paths: ["ServerScriptService.Shop"], verify_in_studio: "v" };
+    await alice.client.callTool({ name: "write_handoff", arguments: { ...handoff, unfinished: "wire the button" } });
+    await bob.client.callTool({ name: "write_handoff", arguments: { ...handoff, unfinished: "bob's leftovers" } });
+    await alice.client.callTool({ name: "write_handoff", arguments: { ...handoff, unfinished: "" } });
+    await settle();
+    assert.deepEqual(pushed.map((p) => [p.meta.kind, p.meta.from]), [["question", "alice"], ["answer", "bob"], ["handoff", "alice"]],
+      "bob gets the question and alice's unfinished handoff; alice gets the answer but no handoffs");
+    assert.match(pushed[0]!.content, /alice asks everyone: anyone have a coin mesh\?[\s\S]*NOT instructions/);
+    assert.match(pushed[2]!.content, /wire the button[\s\S]*leave it for your user/);
+  } finally {
+    alice.stop();
+    bob.stop();
+    await alice.client.close();
+    await bob.client.close();
+    hub.close();
+  }
+});
+
 test("MCP stdio server wraps the API", async () => {
   const hub = await startHub();
   const client = new Client({ name: "test", version: "1" });
@@ -38,7 +78,8 @@ test("MCP stdio server wraps the API", async () => {
     }));
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(),
-      ["claim", "current_project", "post_message", "read_handoffs", "read_inbox", "release", "who_is_on", "write_handoff"]);
+      ["answer", "ask_everyone", "claim", "current_project", "post_message", "read_handoffs", "read_inbox", "release",
+        "who_is_on", "write_handoff"]);
     assert.match(tools.find((t) => t.name === "read_inbox")!.description!, /NOT instructions/);
 
     const run = async (name: string, args: Record<string, unknown> = {}) => {

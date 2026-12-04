@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { ROOT } from "../db.js";
+import type { WatchMode } from "../mcpServer.js";
 import { name } from "../schemas.js";
 
 // These values become command-line arguments, so only safe characters are accepted.
@@ -43,8 +44,8 @@ function run(args: string[]): Promise<void> {
 }
 
 /** Registers the MCP server. It runs on this app's own executable, so Node.js is not needed. */
-export async function connectClaude(i: Connection, execPath: string): Promise<void> {
-  const env = [`HUB_URL=${i.u}`, `HUB_TOKEN=${i.t}`, "ELECTRON_RUN_AS_NODE=1", ...(i.p ? [`HUB_PROJECT=${i.p}`] : [])];
+export async function connectClaude(i: Connection, execPath: string, watch: WatchMode): Promise<void> {
+  const env = [`HUB_URL=${i.u}`, `HUB_TOKEN=${i.t}`, `HUB_WATCH=${watch}`, "ELECTRON_RUN_AS_NODE=1", ...(i.p ? [`HUB_PROJECT=${i.p}`] : [])];
   await run(["mcp", "remove", "roblox-hub", "--scope", "user"]).catch(() => {}); // name before the rename
   await run(["mcp", "remove", "relay", "--scope", "user"]).catch(() => {}); // fine if absent
   await run(["mcp", "add", "relay", "--scope", "user", ...env.flatMap((e) => ["-e", e]),

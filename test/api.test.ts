@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { CLAIM_TTL_MS } from "../src/claims.js";
+import { WAKE_LIMIT, WAKE_WINDOW_MS } from "../src/messages.js";
 import { revokeParticipant, sha256 } from "../src/participants.js";
 import { startHub } from "./helpers.js";
 
@@ -85,4 +86,35 @@ test("handoffs round-trip, input validation, private events", async () => {
   await hub.call("/api/message", alice, { to: "alice", body: "note to self" });
   const seen = (await hub.call("/api/events", bob)).data.events.map((e: any) => e.type);
   assert.deepEqual(seen, ["handoff"]);
+});
+
+test("watch: questions, answers and other people's handoffs, from the cursor on; rate limited", async () => {
+  const { alice, bob } = hub.tokens;
+  await hub.call("/api/message", alice, { body: "old question", kind: "question" });
+  const start = (await hub.call("/api/watch", bob)).data;
+  assert.deepEqual([start.messages, start.handoffs], [[], []], "without cursors nothing old is replayed");
+  const cursors = `after_message=${start.last_message}&after_handoff=${start.last_handoff}`;
+
+  await hub.call("/api/message", alice, { body: "just a note" });
+  await hub.call("/api/message", alice, { body: "anyone have a coin mesh?", kind: "question" });
+  await hub.call("/api/message", alice, { to: "bob", body: "use 123", kind: "answer" });
+  const handoff = { summary: "s", changed_paths: [path], unfinished: "wire the button", verify_in_studio: "v" };
+  await hub.call("/api/handoff", alice, handoff);
+  await hub.call("/api/handoff", bob, handoff);
+
+  const news = (await hub.call(`/api/watch?${cursors}`, bob)).data;
+  assert.deepEqual(news.messages.map((m: any) => [m.from, m.kind, m.body]),
+    [["alice", "question", "anyone have a coin mesh?"], ["alice", "answer", "use 123"]]);
+  assert.deepEqual(news.handoffs.map((h: any) => h.by), ["alice"], "not your own handoff");
+  const again = (await hub.call(`/api/watch?after_message=${news.last_message}&after_handoff=${news.last_handoff}`, bob)).data;
+  assert.deepEqual([again.messages, again.handoffs], [[], []]);
+  assert.equal((await hub.call("/api/inbox", bob)).data.messages.length, 4, "the inbox still has everything");
+  assert.equal((await hub.call(`/api/watch?${cursors}`, alice)).data.messages.length, 0, "not your own question");
+
+  assert.equal((await hub.call("/api/message", alice, { body: "to nobody", kind: "answer" })).status, 400);
+  for (let i = 3; i < WAKE_LIMIT; i++) await hub.call("/api/message", alice, { body: "q", kind: "question" });
+  assert.equal((await hub.call("/api/message", alice, { body: "one too many", kind: "question" })).status, 429);
+  assert.equal((await hub.call("/api/message", alice, { body: "notes are not limited" })).status, 200);
+  hub.clock.now += WAKE_WINDOW_MS + 1;
+  assert.equal((await hub.call("/api/message", alice, { body: "later", kind: "question" })).status, 200);
 });

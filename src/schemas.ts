@@ -24,6 +24,7 @@ export const messageBody = z.strictObject({
   project,
   to: name.nullish(), // omitted, null or "all" = everyone
   body: text(100_000).min(1),
+  kind: z.enum(["note", "question", "answer"]).default("note"),
 });
 export const humanMessageBody = z.strictObject({
   project,
@@ -41,4 +42,6 @@ export const handoffBody = z.strictObject({
 export const projectQuery = z.object({ project });
 export const whoQuery = z.object({ project, path: studioPath });
 export const handoffsQuery = z.object({ project, limit: z.coerce.number().int().min(1).max(100).default(10) });
+const cursor = z.coerce.number().int().min(0).optional();
+export const watchQuery = z.object({ project, after_message: cursor, after_handoff: cursor });
 export const eventsQuery = z.object({ project, since: z.coerce.number().int().min(0).default(0) });

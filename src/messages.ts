@@ -1,21 +1,51 @@
 import type { DB } from "./db.js";
+import { HubError } from "./errors.js";
 import { logEvent } from "./events.js";
 import { findByName, type Participant } from "./participants.js";
 
-export interface Message { id: number; from: string; to: string | null; body: string; created_at: number }
+/** A "question" or "answer" starts a turn in other people's open sessions; a "note" waits in the inbox. */
+export type MessageKind = "note" | "question" | "answer";
+export interface Message { id: number; from: string; to: string | null; body: string; kind: MessageKind; created_at: number }
 
-const SELECT = `SELECT m.id, CASE WHEN m.human_name IS NULL THEN f.name ELSE m.human_name || ' (human)' END AS "from", t.name AS "to", m.body, m.created_at
+/** Each question or answer spends other people's tokens, so one participant may send this many per window. */
+export const WAKE_LIMIT = 10;
+export const WAKE_WINDOW_MS = 10 * 60 * 1000;
+
+const SELECT = `SELECT m.id, CASE WHEN m.human_name IS NULL THEN f.name ELSE m.human_name || ' (human)' END AS "from", t.name AS "to", m.body, m.kind, m.created_at
   FROM messages m JOIN participants f ON f.id = m.from_id LEFT JOIN participants t ON t.id = m.to_id`;
 
-export function postMessage(db: DB, me: Participant, projectId: number, to: string | null | undefined, body: string, now: number) {
+export function postMessage(db: DB, me: Participant, projectId: number, to: string | null | undefined, body: string, now: number,
+  kind: MessageKind = "note") {
   const target = to && to.toLowerCase() !== "all" ? findByName(db, to) : null;
+  if (kind === "answer" && !target) throw new HubError(400, "An answer goes to the person who asked: set \"to\"");
+  if (kind !== "note") {
+    const { n } = db.prepare("SELECT COUNT(*) n FROM messages WHERE from_id = ? AND kind != 'note' AND created_at > ?")
+      .get(me.id, now - WAKE_WINDOW_MS) as { n: number };
+    if (n >= WAKE_LIMIT) throw new HubError(429, "Too many questions and answers in a short time. Wait a few minutes, or use post_message.");
+  }
   const id = Number(
-    db.prepare("INSERT INTO messages (project_id, from_id, to_id, body, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(projectId, me.id, target?.id ?? null, body, now).lastInsertRowid,
+    db.prepare("INSERT INTO messages (project_id, from_id, to_id, body, created_at, kind) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(projectId, me.id, target?.id ?? null, body, now, kind).lastInsertRowid,
   );
   logEvent(db, projectId, "message", { id, from: me.name, to: target?.name ?? null }, now);
   return id;
 }
+
+/**
+ * Questions and answers for the caller that are newer than `after`. Nothing is marked read, so they also stay in the
+ * inbox for a session that was not open to see them.
+ */
+export function wakingMessages(db: DB, me: Participant, projectId: number, after: number): Message[] {
+  return db
+    .prepare(
+      `${SELECT} WHERE m.project_id = @project AND m.id > @after AND m.kind != 'note' AND m.from_id != @me
+         AND (m.to_id = @me OR m.to_id IS NULL) ORDER BY m.id LIMIT 20`,
+    )
+    .all({ project: projectId, after, me: me.id }) as Message[];
+}
+
+export const lastMessageId = (db: DB, projectId: number) =>
+  (db.prepare("SELECT COALESCE(MAX(id), 0) id FROM messages WHERE project_id = ?").get(projectId) as { id: number }).id;
 
 /**
  * A message typed by a person on the dashboard. All of them hang off one revoked placeholder row, so it never shows

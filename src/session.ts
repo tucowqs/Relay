@@ -8,6 +8,7 @@ const SESSION_MS = 12 * 60 * 60 * 1000;
 /**
  * Dashboard sessions, with no passwords: the host approves each viewer (join.ts), and the host's own computer signs in
  * with a random key that only exists while the hub runs. Sessions live in memory, so a restart logs everyone out.
+ * A session ends 12 hours after it was last used.
  */
 export function createSessions(ownerKey: string | undefined, now: () => number, ownerName = "host") {
   const sessions = new Map<string, { until: number; who: string }>(); // keyed by sha256(id)
@@ -18,7 +19,9 @@ export function createSessions(ownerKey: string | undefined, now: () => number, 
   function who(req: Request): string | undefined {
     const id = sessionId(req);
     const s = id ? sessions.get(sha256(id)) : undefined;
-    return s && s.until > now() ? s.who : undefined;
+    if (!s || s.until <= now()) return undefined;
+    s.until = now() + SESSION_MS; // an open dashboard keeps its session
+    return s.who;
   }
 
   const isValid = (req: Request) => who(req) !== undefined;

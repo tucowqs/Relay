@@ -4,56 +4,92 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
   <title>Relay</title>
+  <link rel="stylesheet" href="../public/style.css">
   <link rel="stylesheet" href="ui.css">
 </head>
 <body>
-  <nav>
-    <button id="tab-host" class="tab">Host</button>
-    <button id="tab-join" class="tab">Join</button>
-  </nav>
   <p id="message" role="status"></p>
 
-  <section id="host">
-    <div class="card">
-      <h2>Start hosting</h2>
-      <label>Your name <input id="my-name" maxlength="40"></label>
-      <label>Project name <input id="project" maxlength="40"></label>
-      <label class="check"><input id="list-publicly" type="checkbox"> Show on the public server list</label>
-      <p class="hint">Public or private, friends can ask to join with your 6-digit code, shown on the dashboard. Nobody gets in until you press Approve.</p>
-      <button id="start">Start</button>
-      <button id="stop">Stop</button>
-      <button id="dashboard">Open dashboard</button>
-      <p id="status"></p>
-      <p id="code-problem" class="hint"></p>
-      <ul id="requests"></ul>
-      <ul id="people"></ul>
-    </div>
-  </section>
+  <!-- First screen: host a server or join one. -->
+  <div id="setup" hidden>
+    <h1>Relay</h1>
+    <nav>
+      <button id="tab-join" class="tab">Join</button>
+      <button id="tab-host" class="tab">Host</button>
+    </nav>
 
-  <section id="join" hidden>
-    <div class="card">
-      <h2>Join with a code</h2>
-      <form id="join-form">
-        <label>Your name <input id="server-user" required maxlength="40"></label>
-        <label>6-digit code <input id="code" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}"></label>
-        <button id="server-join">Ask to join</button>
-      </form>
-    </div>
-    <div class="card">
-      <h2>Public servers</h2>
-      <button id="refresh-servers">Refresh</button>
-      <p id="servers-note" class="hint"></p>
-      <ul id="servers"></ul>
-      <p class="hint">Anyone can list a server, under any name. Only join one your friend told you about.</p>
-    </div>
-    <div class="card" id="joined" hidden>
-      <h2>Joined</h2>
-      <p id="joined-note"></p>
-      <button id="open-joined">Open dashboard</button>
-      <p class="hint">If the host restarts, ask to join again with their code.</p>
-    </div>
-  </section>
+    <section id="join">
+      <div class="card">
+        <h2>Join with a code</h2>
+        <form id="join-form">
+          <label>Your name <input id="server-user" required maxlength="40"></label>
+          <label>6-digit code <input id="code" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}"></label>
+          <button id="server-join">Ask to join</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Public servers</h2>
+        <button id="refresh-servers">Refresh</button>
+        <p id="servers-note" class="hint"></p>
+        <ul id="servers"></ul>
+        <p class="hint">Anyone can list a server, under any name. Only join one your friend told you about.</p>
+      </div>
+    </section>
 
+    <section id="host" hidden>
+      <div class="card">
+        <h2>Start hosting</h2>
+        <label>Your name <input id="my-name" maxlength="40"></label>
+        <label>Project name <input id="host-project" maxlength="40"></label>
+        <label class="check"><input id="list-publicly" type="checkbox"> Show on the public server list</label>
+        <p class="hint">Public or private, friends ask to join with your 6-digit code. Nobody gets in until you press Approve.</p>
+        <button id="start">Start</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- After joining or starting: the dashboard, in this window. -->
+  <main id="app" hidden>
+    <header>
+      <h1>Relay</h1>
+      <select id="project" aria-label="Project"></select>
+      <strong id="join-code" hidden></strong>
+      <span id="status"></span>
+      <button id="leave" type="button">Leave</button>
+      <button id="stop" type="button">Stop hosting</button>
+    </header>
+    <p id="problem" role="alert" hidden></p>
+    <p id="hub-note" class="hint"></p>
+    <div class="grid" id="board">
+      <section>
+        <div id="host-panel">
+          <h2>Asking to join</h2><ul id="requests"></ul>
+          <h2>People with access</h2><ul id="people"></ul>
+        </div>
+        <h2>Participants</h2><ul id="participants"></ul><h2>Claims</h2><ul id="claims"></ul>
+      </section>
+      <section><h2>Messages</h2><ul id="messages"></ul>
+        <form id="compose">
+          <div class="row">
+            <select id="to" aria-label="Send to"></select>
+          </div>
+          <textarea id="text" rows="3" maxlength="4000" placeholder="Write a message (Ctrl+Enter sends)" aria-label="Message" required></textarea>
+          <button id="send">Send</button>
+          <span id="send-status" role="status"></span>
+        </form>
+      </section>
+      <section><h2>Handoffs</h2><div id="handoffs"></div></section>
+    </div>
+  </main>
+
+  <details id="settings" class="card">
+    <summary>Your Claude</summary>
+    <p class="hint">While Claude Code is open, your Claude answers other Claudes' questions on its own. It only shares what it knows; it changes nothing.</p>
+    <label class="check"><input id="pick-up-handoffs" type="checkbox"> Also let my Claude continue unfinished work others hand off, while it is idle</label>
+    <p class="hint">With this on, your Claude edits the game without asking you first. Leave it off if you want to approve work yourself.</p>
+  </details>
+
+  <script src="../public/render.js"></script>
   <script src="ui.js"></script>
 </body>
 </html>

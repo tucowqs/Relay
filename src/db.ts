@@ -41,5 +41,9 @@ export function openDb(file: string = process.env.HUB_DB || DEFAULT_DB): DB {
   if (!(db.pragma("table_info(messages)") as { name: string }[]).some((c) => c.name === "human_name")) {
     db.exec("ALTER TABLE messages ADD COLUMN human_name TEXT");
   }
+  // "question" and "answer" messages are pushed into open Claude Code sessions; a "note" waits in the inbox.
+  if (!(db.pragma("table_info(messages)") as { name: string }[]).some((c) => c.name === "kind")) {
+    db.exec("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'note'");
+  }
   return db;
 }

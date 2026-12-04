@@ -3,8 +3,8 @@ import * as claims from "./claims.js";
 import type { DB } from "./db.js";
 import { HubError } from "./errors.js";
 import { eventsSince } from "./events.js";
-import { readHandoffs, writeHandoff } from "./handoffs.js";
-import { postMessage, readInbox } from "./messages.js";
+import { handoffsAfter, lastHandoffId, readHandoffs, writeHandoff } from "./handoffs.js";
+import { lastMessageId, postMessage, readInbox, wakingMessages } from "./messages.js";
 import { findByToken, resolveProject, type Participant } from "./participants.js";
 import { redactDeep } from "./redact.js";
 import * as s from "./schemas.js";
@@ -74,7 +74,25 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
   router.post("/api/message", (req, res) => {
     const me = bearer(req);
     const b = s.messageBody.parse(req.body);
-    res.json({ id: postMessage(db, me, projectId(ctx, b.project), b.to, b.body, now()) });
+    res.json({ id: postMessage(db, me, projectId(ctx, b.project), b.to, b.body, now(), b.kind) });
+  });
+
+  /**
+   * What a participant's MCP server polls to wake its session: questions, answers and other people's handoffs that are
+   * newer than its cursors. Called without cursors, it only says where to start, so nothing old is replayed.
+   */
+  router.get("/api/watch", (req, res) => {
+    const me = bearer(req);
+    const q = s.watchQuery.parse(req.query);
+    const id = projectId(ctx, q.project);
+    const messages = q.after_message === undefined ? [] : wakingMessages(db, me, id, q.after_message);
+    const handoffs = q.after_handoff === undefined ? [] : handoffsAfter(db, me, id, q.after_handoff);
+    res.json({
+      messages,
+      handoffs,
+      last_message: messages.at(-1)?.id ?? q.after_message ?? lastMessageId(db, id),
+      last_handoff: handoffs.at(-1)?.id ?? q.after_handoff ?? lastHandoffId(db, id),
+    });
   });
 
   router.get("/api/inbox", (req, res) => {

@@ -1,14 +1,16 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, safeStorage } from "electron";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { z, ZodError } from "zod";
 import { ROOT } from "../db.js";
 import { findByToken, revokeParticipant } from "../participants.js";
-import { name } from "../schemas.js";
+import type { WatchMode } from "../mcpServer.js";
+import { humanMessageBody, name } from "../schemas.js";
 import { connectClaude, connection, type Connection } from "./claude.js";
 import { findServer, joinCode, joinStatus, listServers, requestJoin } from "./directory.js";
 import { createHost, LOCAL_URL } from "./host.js";
+import { HubAway, ownerSession, readDashboard, sendMessage, SessionEnded } from "./viewer.js";
 
 if (process.env.HUB_APPDATA) app.setPath("userData", process.env.HUB_APPDATA); // used for testing
 else migrateOldData();
@@ -33,6 +35,10 @@ const data = (file: string) => path.join(app.getPath("userData"), file);
 interface Settings {
   project?: string; listPublicly?: boolean; myName?: string; myToken?: string; hostCode?: string;
   joined?: Connection; joinedCode?: string;
+  /** A friend's dashboard session on the joined hub, given with the host's approval. */
+  joinedSession?: string;
+  /** The user lets their Claude continue other people's unfinished handoffs without being asked each time. */
+  pickUpHandoffs?: boolean;
 }
 function load(): Settings {
   try {
@@ -44,12 +50,53 @@ function load(): Settings {
 const save = (change: Settings) =>
   writeFileSync(data("settings.bin"), safeStorage.encryptString(JSON.stringify({ ...load(), ...change })));
 
+/** What the watchdog may push into this user's Claude Code. Questions are always on; handoffs are the user's choice. */
+const watchMode = (): WatchMode => (load().pickUpHandoffs ? "handoffs" : "questions");
+const connect = (to: Connection) => connectClaude(to, process.execPath, watchMode());
+
+let waiting = 0;
 const host = createHost(data("hub.db"), () => {
-  const { code } = host.status();
+  const { code, requests } = host.status();
   // Remembered so the same code is asked for next time.
   if (code && code !== load().hostCode) save({ hostCode: code });
-  if (window && !window.isDestroyed()) window.webContents.send("changed");
+  if (!window || window.isDestroyed()) return;
+  // Someone new is asking to join: get the host's attention if they are in another window.
+  if (requests.length > waiting && !window.isFocused()) window.flashFrame(true);
+  waiting = requests.length;
+  window.webContents.send("changed");
 });
+
+let hostSession: string | undefined; // the host's own dashboard session; it lasts as long as the hub runs
+
+/** Where the dashboard reads from: the hub hosted here, or the one joined. */
+async function viewing(): Promise<{ url: string; session: string } | undefined> {
+  if (host.isRunning()) {
+    hostSession ??= await ownerSession(host.dashboardUrl());
+    return hostSession ? { url: LOCAL_URL, session: hostSession } : undefined;
+  }
+  const { joined, joinedSession } = load();
+  return joined && joinedSession ? { url: joined.u, session: joinedSession } : undefined;
+}
+
+/** Runs work against the hub being viewed. The host signs in again if its session is gone. */
+async function onHub<T>(work: (at: { url: string; session: string }) => Promise<T>): Promise<T> {
+  const at = await viewing();
+  if (!at) throw new SessionEnded();
+  try {
+    return await work(at);
+  } catch (e) {
+    if (!(e instanceof SessionEnded) || !host.isRunning()) throw e;
+    hostSession = undefined;
+    const again = await viewing();
+    if (!again) throw e;
+    return work(again);
+  }
+}
+
+const AWAY = "The host can't be reached. This comes back by itself if it was a hiccup. If the host closed Relay, wait " +
+  "until they start again, then press Leave and ask to join with their code.";
+const ENDED = "Your access to this server ended. Press Leave, then ask to join again.";
+const OLD_HOST = "You are joined, but the host's Relay is an older version that cannot show the dashboard here. Ask them to update.";
 
 /** Points the host's own Claude Code at the hub. The token is reused so a running Claude Code keeps working. */
 async function connectHost(myName: string): Promise<void> {
@@ -59,8 +106,8 @@ async function connectHost(myName: string): Promise<void> {
   const myToken = same ? s.myToken! : host.issueToken(myName);
   if (old && !same) revokeParticipant(host.database(), old.name); // the host renamed themselves
   save({ myName, myToken });
-  await connectClaude({ u: LOCAL_URL, t: myToken, p: s.project }, process.execPath);
-  save({ joined: undefined, joinedCode: undefined });
+  await connect({ u: LOCAL_URL, t: myToken, p: s.project });
+  save({ joined: undefined, joinedCode: undefined, joinedSession: undefined });
 }
 
 const actions: Record<string, (arg: any) => unknown> = {
@@ -70,11 +117,20 @@ const actions: Record<string, (arg: any) => unknown> = {
     const myName = s.myName ?? "";
     return { ...status, people: status.people.filter((p) => p.toLowerCase() !== myName.toLowerCase()),
       project: s.project ?? "mygame", listPublicly: s.listPublicly ?? false, myName,
-      joinedCode: s.joined ? s.joinedCode ?? "" : null };
+      joinedCode: s.joined ? s.joinedCode ?? "" : null, hostedBefore: !!s.hostCode, pickUpHandoffs: s.pickUpHandoffs ?? false };
+  },
+  /** Saved at once, and written to Claude Code if it is already connected. */
+  async setPickUpHandoffs(arg) {
+    save({ pickUpHandoffs: z.boolean().parse(arg) });
+    const s = load();
+    const current = s.joined ?? (s.myToken ? { u: LOCAL_URL, t: s.myToken, p: s.project } : undefined);
+    if (current) await connect(current);
+    return "Saved. Restart Claude Code for it to take effect.";
   },
   async start(arg) {
     const { project, myName, listPublicly } = z.object({ project: name, myName: name, listPublicly: z.boolean() }).parse(arg);
     if (myName.toLowerCase() === "all") throw new Error('"all" is reserved; use another name');
+    hostSession = undefined;
     await host.start(project, myName, listPublicly, load().hostCode);
     // Drop any passwords an older version saved.
     save({ project, listPublicly, password: undefined, joinPassword: undefined } as Settings);
@@ -83,10 +139,31 @@ const actions: Record<string, (arg: any) => unknown> = {
     } catch (e) {
       throw new Error(`Hosting, but your Claude Code was not connected. ${e instanceof Error ? e.message : ""}`);
     }
-    return "Hosting. Restart Claude Code if this is your first time or you changed your name or project.";
+    return "Hosting. Restart Claude Code if this is your first time hosting or you changed your name or project.";
   },
-  stop: () => host.stop(),
-  dashboard: () => shell.openExternal(host.dashboardUrl()),
+  stop: () => {
+    hostSession = undefined;
+    return host.stop();
+  },
+  /** What the dashboard shows, or the reason it cannot be shown. */
+  async dashboard() {
+    try {
+      return { state: await onHub((at) => readDashboard(at.url, at.session)) };
+    } catch (e) {
+      const s = load();
+      if (e instanceof SessionEnded) return { problem: s.joined && !s.joinedSession ? OLD_HOST : ENDED };
+      if (e instanceof HubAway || e instanceof TypeError || (e as Error)?.name === "TimeoutError") return { problem: AWAY };
+      throw e;
+    }
+  },
+  async sendMessage(arg) {
+    const { to, body } = humanMessageBody.parse(arg);
+    await onHub((at) => sendMessage(at.url, at.session, { to, body })).catch((e) => {
+      throw e instanceof HubAway || e instanceof SessionEnded ? new Error("Not sent: the server can't be reached.") : e;
+    });
+  },
+  /** Back to the first screen. Claude Code keeps its connection until another server is joined or hosted. */
+  leave: () => save({ joined: undefined, joinedCode: undefined, joinedSession: undefined }),
   revoke(person) {
     revokeParticipant(host.database(), name.parse(person));
     host.signOut(name.parse(person));
@@ -111,16 +188,11 @@ const actions: Record<string, (arg: any) => unknown> = {
       if (reply.status === "denied") throw new Error("The host declined.");
       if (reply.status !== "approved") continue;
       const joined = connection.parse({ u: url, t: reply.token, p: reply.project }); // validates the reply
-      await connectClaude(joined, process.execPath);
-      save({ joined, joinedCode: code, myName: username });
-      return "Approved and joined. Restart Claude Code to use it.";
+      await connect(joined);
+      save({ joined, joinedCode: code, myName: username, joinedSession: reply.session });
+      return "Approved and joined. Restart Claude Code so your Claude connects too.";
     }
     throw new Error("The host did not answer in time.");
-  },
-  openJoined: () => {
-    const { joined, myName = "" } = load();
-    // The page takes the name from the link, so it is not typed a second time.
-    return joined ? shell.openExternal(`${joined.u}/#name=${encodeURIComponent(myName)}`) : undefined;
   },
 };
 
@@ -137,11 +209,12 @@ ipcMain.handle("hub", async (event, action: string, arg: unknown) => {
 
 function createWindow(): void {
   window = new BrowserWindow({
-    width: 720, height: 780, autoHideMenuBar: true, title: "Relay",
+    width: 1180, height: 800, minWidth: 420, minHeight: 500, autoHideMenuBar: true, title: "Relay",
     webPreferences: { preload: path.join(ROOT, "desktop-ui", "preload.cjs") },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (e) => e.preventDefault());
+  window.on("focus", () => window?.flashFrame(false));
   window.on("close", (e) => {
     if (!host.isRunning()) return;
     const choice = dialog.showMessageBoxSync(window!, {

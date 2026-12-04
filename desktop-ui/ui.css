@@ -1,17 +1,22 @@
-:root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent); }
-body { font: 14px/1.4 system-ui, sans-serif; margin: 0; padding: 1rem; }
-[hidden] { display: none !important; }
-h2 { font-size: 1rem; margin: 0 0 .6rem; }
-nav { display: flex; gap: .5rem; }
+/* On top of ../public/style.css, which styles the dashboard itself. */
+#setup { max-width: 34rem; margin: 0 auto; }
+nav { display: flex; gap: .5rem; margin-top: .8rem; }
 .tab { flex: 1; }
 .tab[aria-pressed="true"] { background: #2f6fed; color: white; border-color: #2f6fed; }
 .card { border: 1px solid var(--line); border-radius: 8px; padding: .9rem; margin-top: .8rem; }
+.card h2 { margin: 0 0 .6rem; }
 label { display: block; margin-bottom: .6rem; }
 label input { display: block; width: 100%; box-sizing: border-box; margin-top: .2rem; }
 label.check input { display: inline; width: auto; margin: 0 .4rem 0 0; }
-input, button { font: inherit; padding: .4rem .7rem; }
 .hint { opacity: .65; font-size: .85em; }
-#message { min-height: 1.4em; margin: .5rem 0 0; font-weight: 600; }
-#message.error { color: #e5484d; }
-ul { padding: 0; list-style: none; }
-li { display: flex; justify-content: space-between; align-items: center; padding: .25rem 0; }
+#message { min-height: 1.4em; margin: 0 0 .5rem; font-weight: 600; text-align: center; }
+#message.error, #problem { color: #e5484d; }
+#problem { border: 2px solid #e5484d; border-radius: 8px; padding: .7rem .9rem; font-weight: 600; }
+#servers li, #requests li, #people li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+#requests li { border-color: #2f6fed; border-width: 2px; }
+#requests li span, #people li span { flex: 1; }
+#join-code { font-size: 1.1rem; letter-spacing: .05em; }
+#board[inert] { opacity: .45; }
+#settings { max-width: 34rem; margin: 1.2rem auto 0; }
+#settings summary { cursor: pointer; font-weight: 600; }
+#settings[open] summary { margin-bottom: .6rem; }

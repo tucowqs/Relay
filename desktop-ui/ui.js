@@ -1,5 +1,5 @@
 "use strict";
-const $ = (id) => document.getElementById(id);
+// $, el(), render() and tickClaims() come from ../public/render.js, shared with the hub's own web page.
 let filled = false;
 
 function say(text, isError = false) {
@@ -17,60 +17,96 @@ async function call(action, arg) {
   return result.value;
 }
 
+/** A row with a line of text and buttons: [label, work]. */
+function row(text, ...buttons) {
+  const li = el("li");
+  li.append(el("span", "", text), ...buttons.map(([label, work]) => {
+    const button = el("button", "", label);
+    button.type = "button";
+    button.onclick = () => work(button);
+    return button;
+  }));
+  return li;
+}
+
+// One window, two screens: the first screen until you host or join, then the dashboard.
 async function refresh() {
   const s = await call("state");
   if (!filled) {
-    $("project").value = s.project;
+    $("host-project").value = s.project;
     $("my-name").value = s.myName;
     $("list-publicly").checked = s.listPublicly;
+    $("pick-up-handoffs").checked = s.pickUpHandoffs;
     $("server-user").value = s.myName;
-    $("code").value = s.joinedCode ?? "";
-    show(s.joinedCode === null ? "host" : "join");
+    show(s.hostedBefore ? "host" : "join");
     filled = true;
   }
-  $("start").disabled = $("my-name").disabled = $("project").disabled = $("list-publicly").disabled = s.running;
-  $("stop").disabled = $("dashboard").disabled = !s.running;
-  $("status").textContent = s.problem ?? (!s.running ? "Not hosting."
-    : s.code ? "Hosting. Your join code is on the dashboard." : "Getting a join code...");
-  $("code-problem").textContent = s.codeProblem ?? "";
-  $("joined").hidden = s.joinedCode === null;
-  $("joined-note").textContent = s.joinedCode ? `Server code ${s.joinedCode}` : "";
-  $("requests").replaceChildren(...s.requests.map((r) => {
-    const li = document.createElement("li");
-    const what = r.kind === "dashboard" ? "view the dashboard (read all messages and send)" : "connect their Claude";
-    const text = r.replaces ? `${r.username} wants to join. This REPLACES the existing "${r.username}".` : `${r.username} wants to ${what}`;
-    const buttons = [["Approve", true], ["Decline", false]].map(([label, approve]) => {
-      const button = document.createElement("button");
-      button.textContent = label;
-      button.onclick = async () => {
-        await call("decide", { id: r.id, approve }).catch(() => {});
-        refresh();
-      };
-      return button;
-    });
-    li.append(text, ...buttons);
-    return li;
-  }));
-  $("people").replaceChildren(...s.people.map((person) => {
-    const li = document.createElement("li");
-    const remove = document.createElement("button");
-    remove.textContent = "Remove";
-    remove.onclick = async () => {
-      if (remove.textContent === "Remove") return void (remove.textContent = "Click again to remove");
-      await call("revoke", person);
-      say(`${person} removed.`);
-      refresh();
-    };
-    li.append(person, remove);
-    return li;
-  }));
+  const inside = s.running || s.joinedCode !== null;
+  const entering = inside && $("app").hidden;
+  $("setup").hidden = inside;
+  $("app").hidden = !inside;
+  $("stop").hidden = $("host-panel").hidden = !s.running;
+  $("leave").hidden = s.running;
+  $("hub-note").textContent = !s.running ? ""
+    : s.problem ?? s.codeProblem ?? (s.code ? "" : "Getting a join code...");
+  const decide = (id, approve) => async () => {
+    await call("decide", { id, approve }).catch(() => {});
+    refresh();
+  };
+  $("requests").replaceChildren(...(s.requests.length ? s.requests.map((r) => {
+    const what = r.kind === "dashboard" ? `${r.username} wants to view the dashboard in a browser (read all messages and send)`
+      : r.replaces ? `${r.username} wants to join. This REPLACES the existing "${r.username}".`
+      : `${r.username} wants to join`;
+    return row(what, ["Approve", decide(r.id, true)], ["Decline", decide(r.id, false)]);
+  }) : [el("li", "meta", "Nobody is waiting")]));
+  $("people").replaceChildren(...(s.people.length ? s.people.map((person) => row(person, ["Remove", async (button) => {
+    if (button.textContent === "Remove") return void (button.textContent = "Click again to remove");
+    await call("revoke", person);
+    say(`${person} removed.`);
+    refresh();
+  }])) : [el("li", "meta", "Nobody else yet. Give friends your join code.")]));
+  if (entering) watch();
 }
+
+// The dashboard is read through the app, so it needs no browser and no second request to join.
+let watching = false;
+async function watch() {
+  if ($("app").hidden || watching) return;
+  watching = true;
+  const result = await window.hub.call("dashboard");
+  watching = false;
+  if ($("app").hidden) return;
+  const problem = result.ok ? result.value.problem : result.error;
+  $("problem").hidden = !problem;
+  $("problem").textContent = problem ?? "";
+  $("board").inert = !!problem;
+  $("status").textContent = problem ? "Disconnected" : "Live";
+  if (!problem) render(result.value.state);
+}
+setInterval(watch, 3000);
+setInterval(tickClaims, 1000);
+
+$("compose").onsubmit = async (event) => {
+  event.preventDefault();
+  const status = $("send-status");
+  if ($("to").selectedIndex < 0) return void (status.textContent = "Choose who to send to");
+  $("send").disabled = true;
+  const result = await window.hub.call("sendMessage", { to: $("to").value || null, body: $("text").value });
+  if (result.ok) $("text").value = "";
+  status.textContent = result.ok ? "Sent" : result.error;
+  $("send").disabled = false;
+  watch();
+};
+$("text").onkeydown = (e) => {
+  if (e.key === "Enter" && e.ctrlKey && !$("send").disabled) $("compose").requestSubmit();
+};
 
 function show(tab) {
   for (const name of ["host", "join"]) {
     $(name).hidden = name !== tab;
     $(`tab-${name}`).setAttribute("aria-pressed", String(name === tab));
   }
+  if (tab === "join") loadServers();
 }
 
 // Buttons are disabled while working so a double click cannot run an action twice.
@@ -86,22 +122,14 @@ function on(id, work) {
   };
 }
 
-$("tab-host").onclick = () => show("host");
 async function loadServers(quiet) {
   if (quiet !== true) $("servers-note").textContent = "Loading...";
   const result = await window.hub.call("servers");
   $("servers-note").textContent = !result.ok ? result.error : result.value.length ? "Click a server to fill in its code." : "No public servers.";
-  $("servers").replaceChildren(...(result.ok ? result.value : []).map((server) => {
-    const li = document.createElement("li");
-    const button = document.createElement("button");
-    button.textContent = `${server.name} (${server.code})`;
-    button.onclick = () => {
-      $("code").value = server.code;
-      $("server-user").focus();
-    };
-    li.append(button);
-    return li;
-  }));
+  $("servers").replaceChildren(...(result.ok ? result.value : []).map((server) => row(`${server.name} (${server.code})`, ["Use this code", () => {
+    $("code").value = server.code;
+    $("server-user").focus();
+  }])));
 }
 $("refresh-servers").onclick = loadServers;
 $("join-form").onsubmit = async (event) => {
@@ -118,14 +146,19 @@ $("join-form").onsubmit = async (event) => {
 setInterval(() => {
   refresh();
   // A stale list offers codes that no longer exist.
-  if (!$("join").hidden) loadServers(true);
+  if (!$("setup").hidden && !$("join").hidden) loadServers(true);
 }, 15000);
-$("tab-join").onclick = () => { show("join"); loadServers(); };
+$("tab-host").onclick = () => show("host");
+$("tab-join").onclick = () => show("join");
 on("start", async () => say(await call("start",
-  { project: $("project").value, myName: $("my-name").value, listPublicly: $("list-publicly").checked })));
+  { project: $("host-project").value, myName: $("my-name").value, listPublicly: $("list-publicly").checked })));
 on("stop", () => call("stop"));
-on("dashboard", () => call("dashboard"));
-on("open-joined", () => call("openJoined"));
+on("leave", () => call("leave"));
+$("pick-up-handoffs").onchange = async () => {
+  try {
+    say(await call("setPickUpHandoffs", $("pick-up-handoffs").checked));
+  } catch { /* already shown */ }
+};
 
 window.hub.onChange(refresh);
 refresh();
