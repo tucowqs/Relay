@@ -13,7 +13,7 @@ export function createApp(opts: { db: DB; ownerKey?: string; now?: () => number;
   const now = opts.now ?? Date.now;
   const sessions = opts.sessions ?? createSessions(opts.ownerKey, now, opts.ownerName);
   const ctx: Ctx = { db: opts.db, now, hasSession: sessions.isValid, viewer: sessions.who, lastSeen: new Map(), activeProject: opts.activeProject, joinCode: opts.joinCode,
-    startSession: sessions.start, standby: opts.standby ?? createStandby(), isPublic: opts.isPublic };
+    startSession: sessions.start, signOut: sessions.drop, ownerName: opts.ownerName, standby: opts.standby ?? createStandby(), isPublic: opts.isPublic };
 
   const app = express();
   app.disable("x-powered-by");

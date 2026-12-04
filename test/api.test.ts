@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, test } from "node:test";
+import { createApp } from "../src/app.js";
 import { CLAIM_TTL_MS } from "../src/claims.js";
+import { openDb } from "../src/db.js";
 import { WAKE_LIMIT, WAKE_WINDOW_MS } from "../src/messages.js";
-import { revokeParticipant, sha256 } from "../src/participants.js";
+import { addParticipant, findByToken, revokeOthers, revokeParticipant, sha256 } from "../src/participants.js";
 import { startHub } from "./helpers.js";
 
 let hub: Awaited<ReturnType<typeof startHub>>;
@@ -117,4 +120,27 @@ test("watch: questions, answers and other people's handoffs, from the cursor on;
   assert.equal((await hub.call("/api/message", alice, { body: "notes are not limited" })).status, 200);
   hub.clock.now += WAKE_WINDOW_MS + 1;
   assert.equal((await hub.call("/api/message", alice, { body: "later", kind: "question" })).status, 200);
+});
+
+test("leaving ends access, and a restarted server keeps only the host's", async () => {
+  const db = openDb(":memory:");
+  const host = addParticipant(db, "host");
+  const alice = addParticipant(db, "alice");
+  const bob = addParticipant(db, "bob");
+  const server = createApp({ db }).listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const leave = () => fetch(`${url}/api/leave`, { method: "POST", headers: { Authorization: `Bearer ${alice}` } });
+    assert.equal((await leave()).status, 200);
+    assert.equal((await leave()).status, 401);
+    assert.equal(findByToken(db, alice), undefined);
+    assert.ok(findByToken(db, bob));
+    revokeOthers(db, host);
+    assert.equal(findByToken(db, bob), undefined);
+    assert.ok(findByToken(db, host));
+  } finally {
+    server.close();
+    db.close();
+  }
 });

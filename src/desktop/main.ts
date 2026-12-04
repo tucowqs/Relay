@@ -4,15 +4,14 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { z, ZodError } from "zod";
 import { ROOT } from "../db.js";
-import { findByToken, revokeParticipant } from "../participants.js";
+import { findByToken, revokeOthers, revokeParticipant } from "../participants.js";
 import type { WatchMode } from "../mcpServer.js";
 import { humanMessageBody, name } from "../schemas.js";
 import { connectClaude, connection, type Connection } from "./claude.js";
-import { locate } from "../follow.js";
 import { directoryUrl, findServer, joinCode, joinStatus, listServers, requestJoin } from "./directory.js";
 import { canHost, createHost, LOCAL_URL } from "./host.js";
 import { createTakeover } from "./takeover.js";
-import { HubAway, OldHub, openSession, readDashboard, sendMessage, SessionEnded, type Hub } from "./viewer.js";
+import { HubAway, leaveServer, OldHub, openSession, readDashboard, sendMessage, SessionEnded, type Hub } from "./viewer.js";
 
 if (process.env.HUB_APPDATA) app.setPath("userData", process.env.HUB_APPDATA); // used for testing
 else migrateOldData();
@@ -73,7 +72,8 @@ const host = createHost(data(load().hostDb ?? "hub.db"), () => {
   if (window && !window.isDestroyed() && requests.length > waiting && !window.isFocused()) window.flashFrame(true);
   waiting = requests.length;
   changed();
-}, (wanted) => void stepAside(wanted).catch(() => {}));
+}, () => notice("Your join code changed: someone else is using the old one. If a friend's Relay took over your server, " +
+  "press Stop hosting, then ask to join them."));
 
 /** The hub hosted here, or the one joined. */
 function hub(): Hub | undefined {
@@ -115,7 +115,7 @@ async function connectHost(myName: string): Promise<void> {
   save({ joined: undefined, joinedCode: undefined });
 }
 
-/** Joins a server this app already has a token for: after it moved, or when its old host comes back to it. */
+/** Carries on with a joined server that moved to another host. */
 async function follow(url: string, code: string, token: string, project?: string): Promise<void> {
   const joined = connection.parse({ u: url, t: token, p: project });
   save({ joined, joinedCode: code });
@@ -123,18 +123,14 @@ async function follow(url: string, code: string, token: string, project?: string
   await connect(joined, code).catch(() => {}); // an open Claude Code finds the new address by itself
 }
 
-/**
- * This hub lost its join code to someone else. If that is this same server, carried on by a friend while this
- * computer was away, stop and rejoin it as a member. If it is a stranger, keep hosting under the new code.
- */
-async function stepAside(wanted: string): Promise<void> {
-  const { myToken } = load();
-  const url = myToken ? await locate(directoryUrl(), wanted, myToken) : undefined;
-  if (!url || !myToken || !host.isRunning()) return;
-  await host.stop();
-  save({ hostCode: wanted });
-  await follow(url, wanted, myToken, load().project);
-  notice("A friend's Relay took over hosting while this computer was away. You are still connected, as a member.");
+/** Access lasts only while someone is in the server: leaving or quitting gives it up. */
+async function leaveJoined(): Promise<void> {
+  const { joined } = load();
+  if (!joined) return;
+  save({ joined: undefined, joinedCode: undefined });
+  session = undefined;
+  // An unreachable host cannot be told. The token is forgotten here either way.
+  await leaveServer({ url: joined.u, token: joined.t }).catch(() => {});
 }
 
 const takeover = createTakeover({
@@ -157,6 +153,12 @@ const takeover = createTakeover({
     host.use(data(hostDb)); // closes it if it was open, so it can be replaced
     copyFileSync(data("replica.db"), data(hostDb));
     for (const leftover of ["-wal", "-shm"]) rmSync(data(hostDb + leftover), { force: true });
+    // The old host left, so their access ends with it.
+    if (server.host && server.host.toLowerCase() !== s.myName?.toLowerCase()) {
+      try {
+        revokeParticipant(host.database(), server.host);
+      } catch { /* already gone */ }
+    }
     try {
       await host.start(server.project, s.myName ?? "host", server.public, server.code);
     } catch (e) {
@@ -167,6 +169,7 @@ const takeover = createTakeover({
     save({ hostDb, hostCode: server.code, project: server.project, listPublicly: server.public, myToken: s.joined!.t });
     notice("The host left, so your computer is hosting now. Keep Relay open; everyone else reconnects by themselves.");
     await connectHost(s.myName ?? "host").catch(() => {});
+    save({ joined: undefined, joinedCode: undefined }); // hosting now, even if Claude Code could not be connected
     changed();
   },
   onChange: changed,
@@ -186,12 +189,8 @@ const actions: Record<string, (arg: any) => unknown> = {
     const { project, myName, listPublicly } = z.object({ project: name, myName: name, listPublicly: z.boolean() }).parse(arg);
     if (myName.toLowerCase() === "all") throw new Error('"all" is reserved; use another name');
     const s = load();
-    // If a friend's Relay carried this server on while this computer was away, go back to it instead of starting a second one.
-    const carriedOn = s.hostCode && s.myToken ? await locate(directoryUrl(), s.hostCode, s.myToken) : undefined;
-    if (carriedOn) {
-      await follow(carriedOn, s.hostCode!, s.myToken!, s.project);
-      return "A friend's Relay kept your server going while you were away, and is hosting it now. You have rejoined it.";
-    }
+    // A server started again is a new one: everyone else has to ask to join again.
+    if (!host.isRunning()) revokeOthers(host.database(), s.myToken);
     await host.start(project, myName, listPublicly, s.hostCode);
     // Drop any passwords an older version saved.
     save({ project, listPublicly, password: undefined, joinPassword: undefined } as Settings);
@@ -220,8 +219,8 @@ const actions: Record<string, (arg: any) => unknown> = {
       throw e instanceof HubAway || e instanceof SessionEnded ? new Error("Not sent: the server can't be reached.") : e;
     });
   },
-  /** Back to the first screen. Claude Code keeps its connection until another server is joined or hosted. */
-  leave: () => save({ joined: undefined, joinedCode: undefined }),
+  /** Back to the first screen, giving up access to the server. */
+  leave: leaveJoined,
   revoke(person) {
     revokeParticipant(host.database(), name.parse(person));
     host.signOut(name.parse(person));
@@ -292,18 +291,19 @@ app.on("second-instance", () => {
 });
 app.on("window-all-closed", () => app.quit());
 app.once("will-quit", (e) => {
-  if (!host.isRunning()) return;
+  if (!host.isRunning() && !load().joined) return;
   e.preventDefault();
-  void host.stop().finally(() => app.quit());
+  void (host.isRunning() ? host.stop() : leaveJoined()).finally(() => app.quit());
 });
 /** Rewrites an existing Claude Code connection, so one saved by an older version gets the current settings. */
 async function refreshClaude(): Promise<void> {
   const s = load();
-  if (s.joined) await connect(s.joined, s.joinedCode);
-  else if (s.myToken) await connect({ u: LOCAL_URL, t: s.myToken, p: s.project }, s.hostCode);
+  if (s.myToken) await connect({ u: LOCAL_URL, t: s.myToken, p: s.project }, s.hostCode);
 }
 
 void app.whenReady().then(() => { // top-level await here would deadlock an ESM main process
+  // Still joined at startup means the app did not close cleanly: that access ends now.
+  void leaveJoined();
   createWindow();
   void refreshClaude().catch(() => {}); // pressing Start or joining connects again and reports why it failed
 });

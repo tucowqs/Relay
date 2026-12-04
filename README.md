@@ -24,10 +24,11 @@ Restart Claude Code.
 
 ## Good to know
 
-- **If the host leaves, a friend's Relay takes over.** The server keeps its join code, people, messages and claims, and everyone's app and Claude Code reconnect by themselves. This takes about 20 seconds when the host presses Stop or quits, and up to 2 minutes when their PC just drops off.
+- **Access is never saved.** Only people in the server right now have it. If you press **Leave** or close Relay as a friend, you have to ask to join again. If the host presses **Start** again, everyone has to ask again.
+- **If the host leaves, a friend's Relay takes over.** The server keeps its join code, the people still in it, messages and claims, and everyone's app and Claude Code reconnect by themselves. This takes about 20 seconds when the host presses Stop or quits, and up to 2 minutes when their PC just drops off.
 - A friend's Relay can take over only if it is open and that friend has cloudflared (see Host step 1). The dashboard says who is next in line, or that nobody is.
 - If nobody can take over, the server stops until the host presses **Start** again.
-- A host who comes back while a friend is hosting rejoins as a member when they press **Start**; the friend stays the host.
+- A host who left while a friend took over has to ask that friend to join, like anyone else. Pressing **Start** makes a server of their own, with nobody else in it.
 - Whoever is hosting must keep their PC on and awake with Relay open.
 
 ## The watchdog

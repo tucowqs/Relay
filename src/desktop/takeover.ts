@@ -23,7 +23,7 @@ export function createTakeover(opts: {
   /** The server is at this address now. */
   moved: (url: string) => Promise<void>;
   /** Start hosting from the copy in replicaFile. */
-  takeOver: (server: { code: string; project: string; public: boolean }) => Promise<void>;
+  takeOver: (server: { code: string; project: string; public: boolean; host: string | null }) => Promise<void>;
   onChange: () => void;
   timing?: typeof TIMING; // tests run faster
 }) {
@@ -66,7 +66,7 @@ export function createTakeover(opts: {
       freeSince ??= now;
       const place = last?.code === at.code ? last.successors.indexOf(last.you) : -1;
       if (place < 0 || copy?.code !== at.code || !last?.project || !opts.canHost()) return;
-      if (now - freeSince >= place * ms.turn) await opts.takeOver({ code: at.code, project: last.project, public: last.public });
+      if (now - freeSince >= place * ms.turn) await opts.takeOver({ code: at.code, project: last.project, public: last.public, host: last.host });
     }
   }
 

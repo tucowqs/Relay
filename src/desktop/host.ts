@@ -155,7 +155,7 @@ export function createHost(dbFile: string, onChange: () => void, onDisplaced: (w
     const nextSessions = createSessions(nextKey, Date.now, myName);
     standby = createStandby();
     isPublic = listPublicly;
-    const next = createApp({ db: d, join: nextJoin, sessions: nextSessions, activeProject: project, joinCode: () => code,
+    const next = createApp({ db: d, join: nextJoin, sessions: nextSessions, ownerName: myName, activeProject: project, joinCode: () => code,
       standby, isPublic: () => isPublic }).listen(PORT, "127.0.0.1");
     await new Promise<void>((resolve, reject) => {
       next.once("listening", resolve);

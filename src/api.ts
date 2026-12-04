@@ -7,7 +7,7 @@ import { eventsSince } from "./events.js";
 import { proof, proofId } from "./follow.js";
 import { handoffsAfter, lastHandoffId, readHandoffs, writeHandoff } from "./handoffs.js";
 import { lastMessageId, postMessage, readInbox, wakingMessages } from "./messages.js";
-import { findByToken, resolveProject, type Participant } from "./participants.js";
+import { findByToken, resolveProject, revokeParticipant, type Participant } from "./participants.js";
 import { redactDeep } from "./redact.js";
 import * as s from "./schemas.js";
 import type { Standby } from "./standby.js";
@@ -28,6 +28,10 @@ export interface Ctx {
   /** The apps ready to take over if the host leaves. */
   standby: Standby;
   isPublic?: () => boolean;
+  /** The host's name, so an app that takes over can end the old host's access. */
+  ownerName?: string;
+  /** Ends this person's dashboard sessions. */
+  signOut: (who: string) => void;
 }
 
 export const projectId = ({ db, activeProject }: Ctx, requested?: string) => resolveProject(db, activeProject ?? requested);
@@ -52,6 +56,16 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
     res.json({ you: me.name });
   });
 
+  // Leaving gives up access: coming back takes a new request and the host's approval.
+  router.post("/api/leave", (req, res) => {
+    const me = bearer(req);
+    revokeParticipant(db, me.name, now());
+    ctx.signOut(me.name);
+    ctx.standby.remove(me.name);
+    lastSeen.delete(me.id);
+    res.json({ ok: true });
+  });
+
   // Asked by someone following the server to a new host, before they send their token there (follow.ts).
   router.post("/api/prove", (req, res) => {
     const b = s.proveBody.parse(req.body);
@@ -70,7 +84,7 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
     const me = bearer(req);
     ctx.standby.seen(me.name, s.standbyBody.parse(req.body).can_host, now());
     res.json({ you: me.name, version: version(), successors: ctx.standby.successors(now()),
-      project: ctx.activeProject ?? null, public: ctx.isPublic?.() ?? false });
+      host: ctx.ownerName ?? null, project: ctx.activeProject ?? null, public: ctx.isPublic?.() ?? false });
   });
 
   /** The whole database, so that whoever takes over carries on with the same people, tokens, messages and claims. */

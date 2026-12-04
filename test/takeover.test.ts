@@ -48,7 +48,7 @@ test("when the host leaves, the next app in line hosts the same server and every
   // Bob's app: joined to the host, able to host.
   let joined: { url: string; token: string; code: string } | undefined = { url: hostA.url, token: bob, code: CODE };
   const events: string[] = [];
-  let tookOver: { code: string; project: string; public: boolean } | undefined;
+  let tookOver: { code: string; project: string; public: boolean; host: string | null } | undefined;
   const takeover = createTakeover({
     directory: () => directory.url, replicaFile, joined: () => joined, canHost: () => true,
     moved: async (url) => { events.push(`moved ${url}`); joined = { ...joined!, url }; },
@@ -75,7 +75,7 @@ test("when the host leaves, the next app in line hosts the same server and every
     // The listing is gone: bob is first in line, and starts from his copy.
     listed = null;
     await until(() => !!tookOver);
-    assert.deepEqual(tookOver, { code: CODE, project: "game", public: false });
+    assert.deepEqual(tookOver, { code: CODE, project: "game", public: false, host: null });
     second = openDb(replicaFile);
     hostB = await hubOn(second);
 

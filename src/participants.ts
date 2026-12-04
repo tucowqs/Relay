@@ -33,6 +33,13 @@ export function revokeParticipant(db: DB, name: string, now = Date.now()): void 
   })();
 }
 
+/** A server started again begins with nobody in it: only the host's own token, if given, keeps working. */
+export function revokeOthers(db: DB, keepToken?: string, now = Date.now()): void {
+  const keep = keepToken ? findByToken(db, keepToken)?.name : undefined;
+  const people = db.prepare("SELECT name FROM participants WHERE revoked_at IS NULL").all() as { name: string }[];
+  for (const { name } of people) if (name !== keep) revokeParticipant(db, name, now);
+}
+
 export function findByToken(db: DB, token: string): Participant | undefined {
   return db
     .prepare("SELECT id, name, created_at FROM participants WHERE token_hash = ? AND revoked_at IS NULL")

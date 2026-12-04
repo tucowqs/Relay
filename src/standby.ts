@@ -15,6 +15,8 @@ export function createStandby() {
   const successors = (now: number): string[] =>
     [...apps].filter(([, a]) => a.canHost && now - a.at < FRESH_MS).map(([name]) => name);
 
-  return { seen, successors };
+  const remove = (name: string) => void apps.delete(name);
+
+  return { seen, successors, remove };
 }
 export type Standby = ReturnType<typeof createStandby>;

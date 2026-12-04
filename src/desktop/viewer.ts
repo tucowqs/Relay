@@ -55,7 +55,10 @@ export const readDashboard = async (url: string, session: string) => json(await 
 export const sendMessage = async (url: string, session: string, message: { to?: string | null; body: string }) =>
   json(await call(`${url}/api/human-message`, { Cookie: session }, message));
 
-export interface StandbyReply { you: string; version: string; successors: string[]; project: string | null; public: boolean }
+/** Gives up this person's access. */
+export const leaveServer = async (hub: Hub) => json(await call(`${hub.url}/api/leave`, bearer(hub), {}));
+
+export interface StandbyReply { host: string | null; you: string; version: string; successors: string[]; project: string | null; public: boolean }
 
 /** Checks in as ready (or not) to take over hosting. */
 export const standBy = async (hub: Hub, canHost: boolean): Promise<StandbyReply> =>
