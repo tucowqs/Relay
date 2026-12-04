@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { ROOT } from "../db.js";
-import { sessionFrom } from "./viewer.js";
 
 /** The server directory (directory/worker.js). Set "directoryUrl" in package.json before building. */
 export const directoryUrl = (): string =>
@@ -15,13 +14,12 @@ export const joinCode = z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit co
 const entry = z.object({ name: z.string().min(1).max(40), url: tunnelUrl, code: joinCode });
 export type Server = z.infer<typeof entry>;
 
-async function send(url: string, init: RequestInit = {}): Promise<{ res: Response; data: any }> {
+async function request(url: string, init: RequestInit = {}): Promise<any> {
   const res = await fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(10_000) });
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(typeof data.error === "string" ? data.error.slice(0, 200) : `Request failed (${res.status})`);
-  return { res, data };
+  return data;
 }
-const request = async (url: string, init?: RequestInit): Promise<any> => (await send(url, init)).data;
 const post = (url: string, body: object) =>
   request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
@@ -67,8 +65,5 @@ export const requestJoin = async (url: string, username: string) =>
   z.object({ id: z.string().regex(/^[\w-]{1,40}$/), secret: z.string().regex(/^[\w-]{20,100}$/) })
     .parse(await whenReachable(() => post(`${tunnelUrl.parse(url)}/api/join`, { username })));
 
-/** The host's answer. Once approved it carries the Claude token and the dashboard session for this app. */
-export async function joinStatus(url: string, id: string, secret: string) {
-  const { res, data } = await send(`${tunnelUrl.parse(url)}/api/join/${id}`, { headers: { "x-join-secret": secret } });
-  return { ...data, session: sessionFrom(res) };
-}
+export const joinStatus = (url: string, id: string, secret: string) =>
+  request(`${tunnelUrl.parse(url)}/api/join/${id}`, { headers: { "x-join-secret": secret } });

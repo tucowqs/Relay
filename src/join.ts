@@ -70,8 +70,6 @@ export function createJoin(opts: JoinOptions, now: () => number = Date.now) {
         sessions.start(req, res, r.username);
         return void res.json({ status: r.status });
       }
-      // One approval covers the person too: the app shows them the dashboard with this session.
-      sessions.start(req, res, r.username);
       res.json({ status: r.status, token: r.token, project: opts.project });
     });
   }

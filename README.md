@@ -24,8 +24,11 @@ Restart Claude Code.
 
 ## Good to know
 
-- The host's PC must stay on and awake with Relay open.
-- If the host restarts, friends press **Leave** and ask to join again with the code. The host's code stays the same unless someone else has taken it.
+- **If the host leaves, a friend's Relay takes over.** The server keeps its join code, people, messages and claims, and everyone's app and Claude Code reconnect by themselves. This takes about 20 seconds when the host presses Stop or quits, and up to 2 minutes when their PC just drops off.
+- A friend's Relay can take over only if it is open and that friend installed cloudflared (the Host step 1 command). The dashboard says who is next in line, or that nobody is.
+- If nobody can take over, the server stops until the host presses **Start** again.
+- A host who comes back while a friend is hosting rejoins as a member when they press **Start**; the friend stays the host.
+- Whoever is hosting must keep their PC on and awake with Relay open.
 
 ## The watchdog
 
@@ -45,6 +48,6 @@ Each question starts a turn for everyone who is open, on their own usage, so a C
 
 ## If Claude cannot connect
 
-There is no token to copy. The app saves the hub's address and your token into Claude Code when you press **Start** (host) or get approved (friend). If Claude says the token is not accepted or the hub cannot be reached, the host restarted: do your Host or Friend step again, then restart Claude Code.
+There is no token to copy. The app saves the hub's address and your token into Claude Code when you press **Start** (host) or get approved (friend). If Claude says the hub cannot be reached, the host left and nobody has taken over yet: wait two minutes and try again. If it still fails, or Claude says the token is not accepted, do your Host or Friend step again, then restart Claude Code.
 
 Command-line setup, behaviour details and the API are in [ADVANCED.md](ADVANCED.md).

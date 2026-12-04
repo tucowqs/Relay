@@ -29,6 +29,21 @@ function row(text, ...buttons) {
   return li;
 }
 
+const CLOUDFLARED = "winget install --id Cloudflare.cloudflared";
+
+/** Says who hosts next. A friend's Relay can take over only if it is open and cloudflared is installed there. */
+function ifHostLeaves(s) {
+  if (s.running) {
+    return s.successors.length ? `If you leave, ${s.successors[0]}'s Relay takes over hosting and everyone stays connected.`
+      : `If you leave, everyone is disconnected. A friend's Relay can take over if they keep it open and install cloudflared (in PowerShell: ${CLOUDFLARED}).`;
+  }
+  const next = s.line?.successors[0];
+  const who = !next ? "If the host leaves, this server stops until they are back."
+    : next === s.line.you ? "If the host leaves, your computer takes over hosting."
+    : `If the host leaves, ${next}'s Relay takes over hosting.`;
+  return s.canHost ? who : `${who} To let your computer take over, install cloudflared (in PowerShell: ${CLOUDFLARED}), then reopen Relay.`;
+}
+
 // One window, two screens: the first screen until you host or join, then the dashboard.
 async function refresh() {
   const s = await call("state");
@@ -47,8 +62,8 @@ async function refresh() {
   $("app").hidden = !inside;
   $("stop").hidden = $("host-panel").hidden = !s.running;
   $("leave").hidden = s.running;
-  $("hub-note").textContent = !s.running ? ""
-    : s.problem ?? s.codeProblem ?? (s.code ? "" : "Getting a join code...");
+  $("hub-note").textContent = s.running ? s.problem ?? s.codeProblem ?? (s.code ? ifHostLeaves(s) : "Getting a join code...")
+    : ifHostLeaves(s);
   const decide = (id, approve) => async () => {
     await call("decide", { id, approve }).catch(() => {});
     refresh();
@@ -161,4 +176,5 @@ $("pick-up-handoffs").onchange = async () => {
 };
 
 window.hub.onChange(refresh);
+window.hub.onNotice((text) => say(text));
 refresh();

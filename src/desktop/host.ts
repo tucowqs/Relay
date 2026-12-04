@@ -9,6 +9,7 @@ import { openDb, type DB } from "../db.js";
 import { createJoin } from "../join.js";
 import { announce, directoryUrl, NO_DIRECTORY, unannounce } from "./directory.js";
 import { addParticipant, addProject } from "../participants.js";
+import { createStandby } from "../standby.js";
 
 export const PORT = Number(process.env.PORT || 8787);
 export const LOCAL_URL = `http://127.0.0.1:${PORT}`;
@@ -23,8 +24,24 @@ function findCloudflared(): string {
   return found;
 }
 
-export function createHost(dbFile: string, onChange: () => void) {
+/**
+ * `onDisplaced` is called when the directory gives this hub a different code than the one it had or asked for:
+ * someone else is using that code, which may be this same server carried on by a friend.
+ */
+/** Hosting needs cloudflared, which friends only have if they installed it. */
+export const canHost = (): boolean => {
+  try {
+    findCloudflared();
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export function createHost(dbFile: string, onChange: () => void, onDisplaced: (wanted: string) => void) {
   let db: DB | undefined;
+  let standby = createStandby();
+  let isPublic = false;
   let server: Server | undefined;
   let tunnel: ChildProcess | undefined;
   let url: string | null = null;
@@ -42,11 +59,13 @@ export function createHost(dbFile: string, onChange: () => void) {
     const mine = listing;
     if (!mine || !url || !connected) return;
     const before = `${code} ${codeProblem}`;
+    const wanted = mine.code;
     try {
       const confirmed = await announce({ id: mine.id, secret: mine.secret, name: mine.name, url, public: mine.public, code: mine.code });
       if (listing !== mine) return;
       mine.code = code = confirmed;
       codeProblem = null;
+      if (wanted && wanted !== confirmed) onDisplaced(wanted);
     } catch (e) {
       if (listing !== mine) return;
       codeProblem = `No join code yet: ${e instanceof Error ? e.message : "failed"}`;
@@ -55,6 +74,15 @@ export function createHost(dbFile: string, onChange: () => void) {
   }
 
   const database = () => (db ??= openDb(dbFile));
+
+  /** Hosts from another database file from now on: the copy of a server this app is taking over. */
+  function use(file: string): void {
+    if (server) throw new Error("Stop hosting first.");
+    if (file === dbFile) return;
+    db?.close();
+    db = undefined;
+    dbFile = file;
+  }
 
   function startTunnel(): void {
     const child = spawn(findCloudflared(), ["tunnel", "--url", LOCAL_URL], { windowsHide: true });
@@ -125,7 +153,10 @@ export function createHost(dbFile: string, onChange: () => void) {
     });
     const nextKey = randomBytes(32).toString("base64url");
     const nextSessions = createSessions(nextKey, Date.now, myName);
-    const next = createApp({ db: d, join: nextJoin, sessions: nextSessions, activeProject: project, joinCode: () => code }).listen(PORT, "127.0.0.1");
+    standby = createStandby();
+    isPublic = listPublicly;
+    const next = createApp({ db: d, join: nextJoin, sessions: nextSessions, activeProject: project, joinCode: () => code,
+      standby, isPublic: () => isPublic }).listen(PORT, "127.0.0.1");
     await new Promise<void>((resolve, reject) => {
       next.once("listening", resolve);
       next.once("error", () => reject(new Error(`Port ${PORT} is in use. Close the other hub first.`)));
@@ -157,6 +188,8 @@ export function createHost(dbFile: string, onChange: () => void) {
       code,
       codeProblem,
       requests: join?.pending() ?? [],
+      /** Friends whose apps can take over if this host leaves, first in line first. */
+      successors: server ? standby.successors(Date.now()) : [],
       people: (d.prepare("SELECT name FROM participants WHERE revoked_at IS NULL ORDER BY name").all() as { name: string }[])
         .map((p) => p.name),
       projects: (d.prepare("SELECT name FROM projects ORDER BY id").all() as { name: string }[]).map((p) => p.name),
@@ -165,8 +198,7 @@ export function createHost(dbFile: string, onChange: () => void) {
 
   const decide = (id: string, approve: boolean) => join?.decide(id, approve);
 
-  const dashboardUrl = () => (server ? `${LOCAL_URL}/api/owner?key=${ownerKey}` : LOCAL_URL);
   const signOut = (person: string) => sessions?.drop(person);
 
-  return { start, stop, status, decide, dashboardUrl, signOut, issueToken, database, isRunning: () => !!server };
+  return { start, stop, status, decide, signOut, issueToken, database, use, isRunning: () => !!server };
 }

@@ -39,6 +39,9 @@ export const handoffBody = z.strictObject({
   verify_in_studio: text(5_000),
 });
 
+export const proveBody = z.strictObject({ who: z.string().regex(/^[0-9a-f]{64}$/), nonce: z.string().regex(/^[\w-]{16,100}$/) });
+export const standbyBody = z.strictObject({ can_host: z.boolean() });
+
 export const projectQuery = z.object({ project });
 export const whoQuery = z.object({ project, path: studioPath });
 export const handoffsQuery = z.object({ project, limit: z.coerce.number().int().min(1).max(100).default(10) });

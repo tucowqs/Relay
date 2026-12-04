@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { createHubClient, HubRequestError } from "./hubClient.js";
+import { createHubClient, HubRequestError, type Follow } from "./hubClient.js";
 import { claimBody, handoffBody, handoffsQuery, messageBody, studioPath } from "./schemas.js";
 
 const UNTRUSTED =
@@ -36,8 +36,8 @@ const ON_HANDOFF =
   "unclear, do not do it: leave it for your user.";
 
 export function createMcpServer(opts: { url: string; token: string; project?: string; heartbeatMs?: number;
-  watch?: WatchMode; watchMs?: number }) {
-  const request = createHubClient(opts.url, opts.token);
+  watch?: WatchMode; watchMs?: number; follow?: Follow }) {
+  const request = createHubClient(opts.url, opts.token, opts.follow);
   const project = opts.project || undefined;
   const watch = opts.watch ?? "questions";
   const server = new McpServer({ name: "relay", version: "1.0.0" }, {

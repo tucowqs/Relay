@@ -5,12 +5,15 @@ import { dashboardRoutes } from "./dashboard.js";
 import type { DB } from "./db.js";
 import { HubError } from "./errors.js";
 import { createSessions, type Sessions } from "./session.js";
+import { createStandby, type Standby } from "./standby.js";
 
 export function createApp(opts: { db: DB; ownerKey?: string; now?: () => number; join?: { routes: (r: express.Router, s: Sessions) => void };
-  sessions?: Sessions; ownerName?: string; activeProject?: string; joinCode?: () => string | null }) {
+  sessions?: Sessions; ownerName?: string; activeProject?: string; joinCode?: () => string | null;
+  standby?: Standby; isPublic?: () => boolean }) {
   const now = opts.now ?? Date.now;
   const sessions = opts.sessions ?? createSessions(opts.ownerKey, now, opts.ownerName);
-  const ctx: Ctx = { db: opts.db, now, hasSession: sessions.isValid, viewer: sessions.who, lastSeen: new Map(), activeProject: opts.activeProject, joinCode: opts.joinCode };
+  const ctx: Ctx = { db: opts.db, now, hasSession: sessions.isValid, viewer: sessions.who, lastSeen: new Map(), activeProject: opts.activeProject, joinCode: opts.joinCode,
+    startSession: sessions.start, standby: opts.standby ?? createStandby(), isPublic: opts.isPublic };
 
   const app = express();
   app.disable("x-powered-by");

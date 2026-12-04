@@ -44,8 +44,11 @@ function run(args: string[]): Promise<void> {
 }
 
 /** Registers the MCP server. It runs on this app's own executable, so Node.js is not needed. */
-export async function connectClaude(i: Connection, execPath: string, watch: WatchMode): Promise<void> {
-  const env = [`HUB_URL=${i.u}`, `HUB_TOKEN=${i.t}`, `HUB_WATCH=${watch}`, "ELECTRON_RUN_AS_NODE=1", ...(i.p ? [`HUB_PROJECT=${i.p}`] : [])];
+export async function connectClaude(i: Connection, execPath: string, watch: WatchMode, follow?: { code: string; directory: string }): Promise<void> {
+  // With the join code, Claude Code follows the server by itself when someone else takes over hosting.
+  const following = follow && /^\d{6}$/.test(follow.code) && /^https:\/\/[a-z0-9.-]+$/.test(follow.directory)
+    ? [`HUB_CODE=${follow.code}`, `HUB_DIRECTORY=${follow.directory}`] : [];
+  const env = [`HUB_URL=${i.u}`, `HUB_TOKEN=${i.t}`, `HUB_WATCH=${watch}`, "ELECTRON_RUN_AS_NODE=1", ...(i.p ? [`HUB_PROJECT=${i.p}`] : []), ...following];
   await run(["mcp", "remove", "roblox-hub", "--scope", "user"]).catch(() => {}); // name before the rename
   await run(["mcp", "remove", "relay", "--scope", "user"]).catch(() => {}); // fine if absent
   await run(["mcp", "add", "relay", "--scope", "user", ...env.flatMap((e) => ["-e", e]),

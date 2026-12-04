@@ -19,7 +19,7 @@ npm run add-participant -- alice               # one per person (including you);
 
 ### Dashboard access
 
-There are no passwords. The app shows the dashboard in its own window: the host is signed in on Start, and a friend's dashboard session comes with the approval that connects their Claude. Someone without the app can still open the hub's address in a browser, enter a name, and wait for you to press Approve. With the command-line hub, `npm start` prints a link that works on your computer only (it has no approval screen, so others cannot view the dashboard).
+There are no passwords. The app shows the dashboard in its own window, signed in with the same token that connects that person's Claude (`POST /api/session`), so one approval covers both. Someone without the app can still open the hub's address in a browser, enter a name, and wait for you to press Approve. With the command-line hub, `npm start` prints a link that works on your computer only (it has no approval screen, so others cannot view the dashboard).
 
 ### Run (two terminals)
 
@@ -82,6 +82,7 @@ The host uses the same steps, and may use `HUB_URL=http://127.0.0.1:8787`, which
 - Claims are advisory: the hub cannot stop an edit in Studio.
 - `read_inbox` returns up to 100 messages and marks them read.
 - The watchdog: each MCP server asks the hub every 5 seconds for new questions, answers and handoffs (`GET /api/watch`) and pushes them into its session as a Claude Code channel (a research preview; the session must be started with `--dangerously-load-development-channels server:relay`). Without that flag the pushes are ignored. Nothing is marked read by the watchdog, so a question also shows up in `read_inbox`.
+- Changing host: each friend's app checks in with the host every 5 seconds (`POST /api/standby`) and keeps a copy of the whole database (`GET /api/replica`), so every member's PC holds all messages. When the host has been unreachable for 10 seconds and the directory no longer lists its code (at once after Stop, 90 seconds after a crash), the first app in line hosts from its copy under the same code; each app further down waits 20 seconds longer. Up to 5 seconds of changes can be lost. The others, and each Claude Code (`HUB_CODE`, `HUB_DIRECTORY`), look the code up and move to the new address, but only after it proves it knows their token (`POST /api/prove`), so a stranger who takes the code gets nothing. The copy a friend hosts from is kept as `server-<code>.db` beside their own `hub.db`.
 - Dashboard: Cloudflare quick tunnels do not support Server-Sent Events, so over the tunnel the page falls back to polling every 3 seconds. On localhost it uses SSE.
 - Dashboard viewers see **all** messages, including direct ones. Participants' API reads only expose their own.
 - Secret redaction on the dashboard is best-effort pattern matching. Do not post secrets. The database stores messages unredacted in `data/hub.db`.

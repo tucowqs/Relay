@@ -1,13 +1,16 @@
-import type { Request, Router } from "express";
+import { randomBytes } from "node:crypto";
+import type { Request, Response, Router } from "express";
 import * as claims from "./claims.js";
 import type { DB } from "./db.js";
 import { HubError } from "./errors.js";
 import { eventsSince } from "./events.js";
+import { proof, proofId } from "./follow.js";
 import { handoffsAfter, lastHandoffId, readHandoffs, writeHandoff } from "./handoffs.js";
 import { lastMessageId, postMessage, readInbox, wakingMessages } from "./messages.js";
 import { findByToken, resolveProject, type Participant } from "./participants.js";
 import { redactDeep } from "./redact.js";
 import * as s from "./schemas.js";
+import type { Standby } from "./standby.js";
 
 export interface Ctx {
   db: DB;
@@ -20,6 +23,11 @@ export interface Ctx {
   activeProject?: string;
   /** The 6-digit code friends type to ask to join, once there is one. */
   joinCode?: () => string | null;
+  /** Signs a person in to the dashboard under this name. */
+  startSession: (req: Request, res: Response, who: string) => void;
+  /** The apps ready to take over if the host leaves. */
+  standby: Standby;
+  isPublic?: () => boolean;
 }
 
 export const projectId = ({ db, activeProject }: Ctx, requested?: string) => resolveProject(db, activeProject ?? requested);
@@ -36,6 +44,41 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
   /** Reads accept a participant token, or a dashboard session (returns null; output gets redacted). */
   const reader = (req: Request): Participant | null =>
     !req.headers.authorization && hasSession(req) ? null : bearer(req);
+
+  // The app shows the dashboard to the person whose Claude holds this token, so one approval covers both.
+  router.post("/api/session", (req, res) => {
+    const me = bearer(req);
+    ctx.startSession(req, res, me.name);
+    res.json({ you: me.name });
+  });
+
+  // Asked by someone following the server to a new host, before they send their token there (follow.ts).
+  router.post("/api/prove", (req, res) => {
+    const b = s.proveBody.parse(req.body);
+    const hashes = db.prepare("SELECT token_hash h FROM participants WHERE revoked_at IS NULL").all() as { h: string }[];
+    const mine = hashes.find(({ h }) => proofId(h) === b.who);
+    if (!mine) throw new HubError(404, "Unknown");
+    res.json({ proof: proof(mine.h, b.nonce) });
+  });
+
+  // A copy changes whenever the database does. `boot` tells one run of the hub from the next.
+  const boot = randomBytes(6).toString("base64url");
+  const version = () => `${boot}:${(db.prepare("SELECT total_changes() n").get() as { n: number }).n}`;
+
+  /** A friend's app checks in: it learns who is next in line to host and whether its copy of the data is current. */
+  router.post("/api/standby", (req, res) => {
+    const me = bearer(req);
+    ctx.standby.seen(me.name, s.standbyBody.parse(req.body).can_host, now());
+    res.json({ you: me.name, version: version(), successors: ctx.standby.successors(now()),
+      project: ctx.activeProject ?? null, public: ctx.isPublic?.() ?? false });
+  });
+
+  /** The whole database, so that whoever takes over carries on with the same people, tokens, messages and claims. */
+  router.get("/api/replica", (req, res) => {
+    bearer(req);
+    res.setHeader("X-Relay-Version", version());
+    res.type("application/octet-stream").send(db.serialize());
+  });
 
   router.get("/api/project", (req, res) => {
     const me = bearer(req);

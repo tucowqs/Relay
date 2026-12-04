@@ -5,7 +5,7 @@ import { createApp } from "../src/app.js";
 import { openDb } from "../src/db.js";
 import { addParticipant, addProject } from "../src/participants.js";
 import { redact } from "../src/redact.js";
-import { HubAway, ownerSession, readDashboard, sendMessage, SessionEnded } from "../src/desktop/viewer.js";
+import { HubAway, openSession, readDashboard, sendMessage, SessionEnded } from "../src/desktop/viewer.js";
 import { OWNER_KEY, startHub } from "./helpers.js";
 
 test("redaction hides secrets but keeps Studio paths", () => {
@@ -86,17 +86,17 @@ test("dashboard: a logged-in human can send messages", async () => {
   }
 });
 
-test("the app's dashboard: the host signs in with the owner link, and the session stays alive while used", async () => {
+test("the app's dashboard: signs in with the person's token, and the session stays alive while used", async () => {
   const hub = await startHub();
   try {
-    assert.equal(await ownerSession(`${hub.url}/api/owner?key=nope`), undefined);
-    const session = (await ownerSession(`${hub.url}/api/owner?key=${OWNER_KEY}`))!;
+    await assert.rejects(openSession({ url: hub.url, token: "rly_wrong" }), SessionEnded);
+    const session = await openSession({ url: hub.url, token: hub.tokens.alice });
     await sendMessage(hub.url, session, { to: "bob", body: "from the app" });
-    assert.deepEqual((await readDashboard(hub.url, session)).messages.map((m: any) => [m.from, m.body]), [["host (human)", "from the app"]]);
+    assert.deepEqual((await readDashboard(hub.url, session)).messages.map((m: any) => [m.from, m.body]), [["alice (human)", "from the app"]]);
     // Each use counts from then, so an open app is not signed out after 12 hours.
     for (let i = 0; i < 3; i++) {
       hub.clock.now += 11 * 60 * 60 * 1000;
-      assert.equal((await readDashboard(hub.url, session)).you, "host");
+      assert.equal((await readDashboard(hub.url, session)).you, "alice");
     }
     hub.clock.now += 13 * 60 * 60 * 1000;
     await assert.rejects(readDashboard(hub.url, session), SessionEnded);
