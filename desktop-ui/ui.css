@@ -17,6 +17,3 @@ label.check input { display: inline; width: auto; margin: 0 .4rem 0 0; }
 #requests li span, #people li span { flex: 1; }
 #join-code { font-size: 1.1rem; letter-spacing: .05em; }
 #board[inert] { opacity: .45; }
-#settings { max-width: 34rem; margin: 1.2rem auto 0; }
-#settings summary { cursor: pointer; font-weight: 600; }
-#settings[open] summary { margin-bottom: .6rem; }

@@ -39,8 +39,6 @@ interface Settings {
   joined?: Connection; joinedCode?: string;
   /** The database hosted from: "hub.db", or the copy of a friend's server this app took over. */
   hostDb?: string;
-  /** The user lets their Claude continue other people's unfinished handoffs without being asked each time. */
-  pickUpHandoffs?: boolean;
 }
 function load(): Settings {
   try {
@@ -52,11 +50,11 @@ function load(): Settings {
 const save = (change: Settings) =>
   writeFileSync(data("settings.bin"), safeStorage.encryptString(JSON.stringify({ ...load(), ...change })));
 
-/** What the watchdog may push into this user's Claude Code. Questions are always on; handoffs are the user's choice. */
-const watchMode = (): WatchMode => (load().pickUpHandoffs ? "handoffs" : "questions");
+/** What the watchdog may push into this user's Claude Code: questions, and unfinished work others hand off. */
+const WATCH: WatchMode = "handoffs";
 /** Points Claude Code at a hub. With the server's code, Claude Code follows the server if its host changes. */
 const connect = (to: Connection, code?: string) =>
-  connectClaude(to, process.execPath, watchMode(), code ? { code, directory: directoryUrl() } : undefined);
+  connectClaude(to, process.execPath, WATCH, code ? { code, directory: directoryUrl() } : undefined);
 
 const changed = () => {
   if (window && !window.isDestroyed()) window.webContents.send("changed");
@@ -181,16 +179,8 @@ const actions: Record<string, (arg: any) => unknown> = {
     const myName = s.myName ?? "";
     return { ...status, people: status.people.filter((p) => p.toLowerCase() !== myName.toLowerCase()),
       project: s.project ?? "mygame", listPublicly: s.listPublicly ?? false, myName,
-      joinedCode: s.joined ? s.joinedCode ?? "" : null, hostedBefore: !!s.hostCode, pickUpHandoffs: s.pickUpHandoffs ?? false,
+      joinedCode: s.joined ? s.joinedCode ?? "" : null, hostedBefore: !!s.hostCode,
       line: takeover.line() ?? null, canHost: canHost() };
-  },
-  /** Saved at once, and written to Claude Code if it is already connected. */
-  async setPickUpHandoffs(arg) {
-    save({ pickUpHandoffs: z.boolean().parse(arg) });
-    const s = load();
-    if (s.joined) await connect(s.joined, s.joinedCode);
-    else if (s.myToken) await connect({ u: LOCAL_URL, t: s.myToken, p: s.project }, s.hostCode);
-    return "Saved. Restart Claude Code for it to take effect.";
   },
   async start(arg) {
     const { project, myName, listPublicly } = z.object({ project: name, myName: name, listPublicly: z.boolean() }).parse(arg);
@@ -306,4 +296,14 @@ app.once("will-quit", (e) => {
   e.preventDefault();
   void host.stop().finally(() => app.quit());
 });
-void app.whenReady().then(createWindow); // top-level await here would deadlock an ESM main process
+/** Rewrites an existing Claude Code connection, so one saved by an older version gets the current settings. */
+async function refreshClaude(): Promise<void> {
+  const s = load();
+  if (s.joined) await connect(s.joined, s.joinedCode);
+  else if (s.myToken) await connect({ u: LOCAL_URL, t: s.myToken, p: s.project }, s.hostCode);
+}
+
+void app.whenReady().then(() => { // top-level await here would deadlock an ESM main process
+  createWindow();
+  void refreshClaude().catch(() => {}); // pressing Start or joining connects again and reports why it failed
+});

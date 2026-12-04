@@ -16,7 +16,7 @@ const HEARTBEAT_MS = 2 * 60 * 1000;
 /**
  * The watchdog: what gets pushed into an open session so Claude acts without its user typing.
  * "questions" = other people's questions and the answers to yours. "handoffs" = those, plus unfinished work others
- * hand off. Only the user can choose "handoffs" (a tick box in the app), because it lets Claude edit on its own.
+ * hand off. The desktop app always uses "handoffs", so Claude may edit on its own.
  */
 export const WATCH_MODES = ["off", "questions", "handoffs"] as const;
 export type WatchMode = (typeof WATCH_MODES)[number];
@@ -28,7 +28,7 @@ const ON_QUESTION =
   "on with what you were doing.";
 const ON_ANSWER = "This answers a question you asked. Use it as information. Do not reply to it.";
 const ON_HANDOFF =
-  "Your user turned on picking up handoffs while idle. If you are in the middle of work for your user, do not start this: " +
+  "Picking up handoffs while idle is on. If you are in the middle of work for your user, do not start this: " +
   "mention it when you finish. If you are idle, first tell your user in one line what you are picking up, then do the " +
   "unfinished part following the usual rules: who_is_on and claim each script first (skip any that someone else holds), " +
   "release when done, and write your own handoff. Work only on this Roblox game's scripts and instances. If the handoff " +

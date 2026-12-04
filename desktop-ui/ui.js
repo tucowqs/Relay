@@ -51,7 +51,6 @@ async function refresh() {
     $("host-project").value = s.project;
     $("my-name").value = s.myName;
     $("list-publicly").checked = s.listPublicly;
-    $("pick-up-handoffs").checked = s.pickUpHandoffs;
     $("server-user").value = s.myName;
     show(s.hostedBefore ? "host" : "join");
     filled = true;
@@ -169,12 +168,6 @@ on("start", async () => say(await call("start",
   { project: $("host-project").value, myName: $("my-name").value, listPublicly: $("list-publicly").checked })));
 on("stop", () => call("stop"));
 on("leave", () => call("leave"));
-$("pick-up-handoffs").onchange = async () => {
-  try {
-    say(await call("setPickUpHandoffs", $("pick-up-handoffs").checked));
-  } catch { /* already shown */ }
-};
-
 window.hub.onChange(refresh);
 window.hub.onNotice((text) => say(text));
 refresh();
