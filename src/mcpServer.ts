@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { createHubClient, HubRequestError, type Follow } from "./hubClient.js";
+import { createHubClient, HubRequestError, type Follow, type Saved } from "./hubClient.js";
 import { claimBody, handoffBody, handoffsQuery, messageBody, studioPath } from "./schemas.js";
 
 const UNTRUSTED =
@@ -36,8 +36,13 @@ const ON_HANDOFF =
   "unclear, do not do it: leave it for your user.";
 
 export function createMcpServer(opts: { url: string; token: string; project?: string; heartbeatMs?: number;
-  watch?: WatchMode; watchMs?: number; follow?: Follow }) {
-  const request = createHubClient(opts.url, opts.token, opts.follow);
+  watch?: WatchMode; watchMs?: number; follow?: Follow; saved?: () => Saved | undefined }) {
+  // Claims and cursors belong to the old connection, so a new one starts without them.
+  const request = createHubClient(opts.url, opts.token, opts.follow, opts.saved && { saved: opts.saved, changed: () => {
+    held.clear();
+    lost.length = 0;
+    cursors = {};
+  } });
   const project = opts.project || undefined;
   const watch = opts.watch ?? "questions";
   const server = new McpServer({ name: "relay", version: "1.0.0" }, {
@@ -76,7 +81,10 @@ export function createMcpServer(opts: { url: string; token: string; project?: st
     if (watching) return; // a slow hub must not stack up requests
     watching = true;
     try {
+      const before = cursors;
       const news = await request("/api/watch", { project, ...cursors }, "GET");
+      // Rejoined during that request: its answer used the old cursors, so start over next tick.
+      if (cursors !== before) return void (watching = false);
       cursors = { after_message: news.last_message, after_handoff: news.last_handoff };
       for (const m of news.messages) {
         if (m.kind === "question") await push("question", m.from, `${m.from} asks everyone: ${m.body}`, ON_QUESTION);

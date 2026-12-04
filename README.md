@@ -20,7 +20,7 @@ On the **Join** tab, enter your name and the host's code (or click a server in t
 
 ### Both
 
-Restart Claude Code.
+Restart Claude Code the first time. After that, an open session picks up a new join by itself.
 
 ## Good to know
 

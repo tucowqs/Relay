@@ -105,3 +105,18 @@ test("MCP stdio server wraps the API", async () => {
     hub.close();
   }
 });
+
+test("an open session carries on after its user joins again", async () => {
+  const hub = await startHub();
+  let saved = { url: hub.url, token: "rly_old" };
+  let changes = 0;
+  const request = createHubClient(saved.url, saved.token, undefined, { saved: () => saved, changed: () => changes++ });
+  try {
+    await assert.rejects(request("/api/project", {}, "GET"), /no longer accepts/);
+    saved = { url: hub.url, token: hub.tokens.alice };
+    assert.equal((await request("/api/project", {}, "GET")).you, "alice");
+    assert.equal(changes, 1);
+  } finally {
+    hub.close();
+  }
+});

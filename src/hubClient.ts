@@ -14,18 +14,46 @@ export const RECONNECT =
   "If another person's Relay app is open it takes over within a couple of minutes: try again then. Otherwise, to " +
   "reconnect, tell your user: open the Relay app. If you are joining a friend, press Leave if it still shows the " +
   "dashboard, then on the Join tab enter the host's 6-digit code and your name, press Ask to join, and wait for the host " +
-  "to press Approve. If you are the host, press Start on the Host tab. Then restart Claude Code. The app saves the new address and token itself: do not look for a " +
+  "to press Approve. If you are the host, press Start on the Host tab. Then try again: this session picks up the new " +
+  "connection by itself, so restart Claude Code only if it still fails. The app saves the new address and token itself: do not look for a " +
   "token or edit the settings by hand. (Command-line setup: see ADVANCED.md.)";
 
 /** Where to ask for the server's new address when its host changes: the directory and the server's join code. */
 export interface Follow { directory: string; code: string }
 const LOOK_AGAIN_MS = 30_000; // the directory limits lookups per address
 
-export function createHubClient(hubUrl: string, token: string, follow?: Follow) {
-  let base = new URL(hubUrl);
+export interface Saved { url: string; token: string; follow?: Follow }
+/** Reads the connection as it is saved now, and says when it replaced the one in use. */
+export interface Reload { saved: () => Saved | undefined; changed?: () => void }
+
+function hubBase(url: string): URL {
+  const base = new URL(url);
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
   if (base.protocol !== "https:" && !(local && base.protocol === "http:")) {
     throw new Error("HUB_URL must be https:// (http:// is allowed only for localhost)");
+  }
+  return base;
+}
+
+export function createHubClient(hubUrl: string, token: string, follow?: Follow, reload?: Reload) {
+  let base = hubBase(hubUrl);
+  let using = `${hubUrl} ${token}`;
+
+  /** True if the user has joined again since: the app saved a new address or token, used from now on. */
+  function rejoined(): boolean {
+    const next = reload?.saved();
+    if (!next || `${next.url} ${next.token}` === using) return false;
+    try {
+      base = hubBase(next.url);
+    } catch {
+      return false;
+    }
+    using = `${next.url} ${next.token}`;
+    token = next.token;
+    follow = next.follow;
+    looked = -Infinity;
+    reload?.changed?.();
+    return true;
   }
 
   let looked = -Infinity;
@@ -61,6 +89,8 @@ export function createHubClient(hubUrl: string, token: string, follow?: Follow) 
 
   return async function request(path: string, params: Record<string, unknown>, method: "GET" | "POST" = "POST"): Promise<any> {
     let reply = await attempt(path, params, method);
+    // The user left and joined again while this session was open.
+    if ((!reply?.data || reply.res.status === 401) && rejoined()) reply = await attempt(path, params, method);
     // The host left: if someone took over, carry on there.
     if (!reply?.data && (await moved())) reply = await attempt(path, params, method);
     if (!reply) {

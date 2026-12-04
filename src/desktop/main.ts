@@ -247,7 +247,7 @@ const actions: Record<string, (arg: any) => unknown> = {
       const joined = connection.parse({ u: url, t: reply.token, p: reply.project }); // validates the reply
       await connect(joined, code);
       save({ joined, joinedCode: code, myName: username });
-      return "Approved and joined. Restart Claude Code so your Claude connects too.";
+      return "Approved and joined. If this is your first time, restart Claude Code so your Claude connects too.";
     }
     throw new Error("The host did not answer in time.");
   },
