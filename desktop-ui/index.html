@@ -61,6 +61,7 @@
     </header>
     <p id="problem" role="alert" hidden></p>
     <p id="hub-note" class="hint"></p>
+    <label class="check hint"><input id="guard" type="checkbox"> Stop my Claude editing scripts that others hold or own, and hand it new messages at each prompt. This adds two hooks to Claude Code while you are in a server.</label>
     <div class="grid" id="board">
       <section>
         <div id="host-panel">
@@ -68,6 +69,24 @@
           <h2>People with access</h2><ul id="people"></ul>
         </div>
         <h2>Participants</h2><ul id="participants"></ul><h2>Claims</h2><ul id="claims"></ul>
+      
+        <h2>Owned areas</h2><ul id="areas"></ul>
+        <form id="own-area" class="small">
+          <input id="area-path" required maxlength="300" placeholder="ServerScriptService.Combat" aria-label="Studio path to own">
+          <input id="area-note" maxlength="500" placeholder="Why (optional)" aria-label="Why">
+          <button>Mark as mine</button>
+        </form>
+      </section>
+      <section><h2>Job board</h2><ul id="jobs"></ul>
+        <form id="post-job" class="small">
+          <select id="job-kind" aria-label="Kind of card">
+            <option value="help">Help wanted</option><option value="question">Question</option><option value="blocked">Blocked</option>
+          </select>
+          <input id="job-title" required maxlength="120" placeholder="What is needed" aria-label="Title">
+          <textarea id="job-body" rows="2" maxlength="4000" placeholder="Details (optional)" aria-label="Details"></textarea>
+          <button>Post card</button>
+        </form>
+        <p id="board-status" class="error" role="status"></p>
       </section>
       <section><h2>Messages</h2><ul id="messages"></ul>
         <form id="compose">

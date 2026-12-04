@@ -11,10 +11,11 @@ import type { WatchMode } from "../mcpServer.js";
 import { humanMessageBody, name } from "../schemas.js";
 import { connectClaude, connection, type Connection } from "./claude.js";
 import { directoryUrl, findServer, joinCode, joinStatus, listServers, requestJoin } from "./directory.js";
+import { installHooks, removeHooks } from "./hooks.js";
 import { canHost, createHost, LOCAL_URL } from "./host.js";
 import { createTakeover } from "./takeover.js";
 import { createUpdates } from "./update.js";
-import { fetchFile, HubAway, leaveServer, OldHub, openSession, readDashboard, sendMessage, uploadFile, SessionEnded, type Hub } from "./viewer.js";
+import { BOARD_ACTS, boardAct, fetchFile, HubAway, leaveServer, OldHub, openSession, readDashboard, sendMessage, uploadFile, SessionEnded, type Hub } from "./viewer.js";
 
 if (process.env.HUB_APPDATA) app.setPath("userData", process.env.HUB_APPDATA); // used for testing
 else migrateOldData();
@@ -41,6 +42,8 @@ interface Settings {
   joined?: Connection; joinedCode?: string;
   /** The database hosted from: "hub.db", or the copy of a friend's server this app took over. */
   hostDb?: string;
+  /** Whether Claude Code gets Relay's hooks while in a server. On unless the person turned it off. */
+  guard?: boolean;
 }
 function load(): Settings {
   try {
@@ -65,6 +68,19 @@ const changed = () => {
 const notice = (text: string) => {
   if (window && !window.isDestroyed()) window.webContents.send("notice", text);
 };
+
+/**
+ * While in a server, Claude Code is stopped from editing scripts others hold or own, and is handed new messages at each
+ * prompt (editGuard.ts). The hooks are taken out again on leaving, so they never run against a server that is gone.
+ */
+function guard(inServer: boolean): void {
+  try {
+    if (inServer && load().guard !== false) installHooks(process.execPath);
+    else removeHooks();
+  } catch {
+    if (inServer) notice("Relay could not add its hooks to Claude Code's settings file, so your Claude is not stopped from editing what others hold. Everything else works.");
+  }
+}
 
 let waiting = 0;
 const host = createHost(data(load().hostDb ?? "hub.db"), () => {
@@ -115,6 +131,7 @@ async function connectHost(myName: string): Promise<void> {
   if (old && !same) revokeParticipant(host.database(), old.name); // the host renamed themselves
   save({ myName, myToken });
   await connect({ u: LOCAL_URL, t: myToken, p: s.project }, s.hostCode);
+  guard(true);
   save({ joined: undefined, joinedCode: undefined });
 }
 
@@ -124,6 +141,7 @@ async function follow(url: string, code: string, token: string, project?: string
   save({ joined, joinedCode: code });
   changed();
   await connect(joined, code).catch(() => {}); // an open Claude Code finds the new address by itself
+  guard(true);
 }
 
 /** Access lasts only while someone is in the server: leaving or quitting gives it up. */
@@ -132,6 +150,7 @@ async function leaveJoined(): Promise<void> {
   if (!joined) return;
   save({ joined: undefined, joinedCode: undefined });
   session = undefined;
+  guard(false);
   // An unreachable host cannot be told. The token is forgotten here either way.
   await leaveServer({ url: joined.u, token: joined.t }).catch(() => {});
 }
@@ -182,6 +201,11 @@ const takeover = createTakeover({
 
 const updates = createUpdates(changed);
 
+async function stopHosting(): Promise<void> {
+  guard(false);
+  await host.stop();
+}
+
 const actions: Record<string, (arg: any) => unknown> = {
   state: () => {
     const s = load();
@@ -190,7 +214,7 @@ const actions: Record<string, (arg: any) => unknown> = {
     return { ...status, people: status.people.filter((p) => p.toLowerCase() !== myName.toLowerCase()),
       project: s.project ?? "mygame", listPublicly: s.listPublicly ?? false, myName,
       joinedCode: s.joined ? s.joinedCode ?? "" : null, hostedBefore: !!s.hostCode,
-      line: takeover.line() ?? null, canHost: canHost(), update: updates.ready() };
+      line: takeover.line() ?? null, canHost: canHost(), update: updates.ready(), guard: s.guard !== false };
   },
   async start(arg) {
     const { project, myName, listPublicly } = z.object({ project: name, myName: name, listPublicly: z.boolean() }).parse(arg);
@@ -208,7 +232,12 @@ const actions: Record<string, (arg: any) => unknown> = {
     }
     return "Hosting. Restart Claude Code if this is your first time hosting or you changed your name or project.";
   },
-  stop: () => host.stop(),
+  stop: () => stopHosting(),
+  /** Turns Relay's Claude Code hooks on or off, now and for later servers. */
+  setGuard(on) {
+    save({ guard: z.boolean().parse(on) });
+    guard(host.isRunning() || !!load().joined);
+  },
   /** Closes Relay, installs the downloaded version and opens it again. */
   async update() {
     if (!updates.ready()) return;
@@ -221,7 +250,7 @@ const actions: Record<string, (arg: any) => unknown> = {
     });
     if (response !== 0) return;
     // Done before the installer starts, because it closes Relay without waiting.
-    await (host.isRunning() ? host.stop() : leaveJoined());
+    await (host.isRunning() ? stopHosting() : leaveJoined());
     updates.install();
   },
   /** What the dashboard shows, or the reason it cannot be shown. */
@@ -246,6 +275,13 @@ const actions: Record<string, (arg: any) => unknown> = {
       await sendMessage(url, cookie, { to, body, file_id });
     }).catch((e) => {
       throw e instanceof HubAway || e instanceof SessionEnded ? new Error("Not sent: the server can't be reached.") : e;
+    });
+  },
+  /** Posts, takes or closes a card, or changes an owned area. The hub checks what this person may do. */
+  async board(arg) {
+    const { what, body } = z.object({ what: z.enum(BOARD_ACTS), body: z.record(z.string(), z.unknown()) }).parse(arg);
+    await onDashboard((url, cookie) => boardAct(url, cookie, what, body)).catch((e) => {
+      throw e instanceof HubAway || e instanceof SessionEnded ? new Error("Not done: the server can't be reached.") : e;
     });
   },
   /** Saves an attached file where the person chooses, and shows it there. It is never opened or run for them. */
@@ -287,6 +323,7 @@ const actions: Record<string, (arg: any) => unknown> = {
       const joined = connection.parse({ u: url, t: reply.token, p: reply.project }); // validates the reply
       await connect(joined, code);
       save({ joined, joinedCode: code, myName: username });
+      guard(true);
       return "Approved and joined. If this is your first time, restart Claude Code so your Claude connects too.";
     }
     throw new Error("The host did not answer in time.");
@@ -333,7 +370,7 @@ app.on("window-all-closed", () => app.quit());
 app.once("will-quit", (e) => {
   if (!host.isRunning() && !load().joined) return;
   e.preventDefault();
-  void (host.isRunning() ? host.stop() : leaveJoined()).finally(() => app.quit());
+  void (host.isRunning() ? stopHosting() : leaveJoined()).finally(() => app.quit());
 });
 /** Rewrites an existing Claude Code connection, so one saved by an older version gets the current settings. */
 async function refreshClaude(): Promise<void> {
@@ -344,6 +381,7 @@ async function refreshClaude(): Promise<void> {
 void app.whenReady().then(() => { // top-level await here would deadlock an ESM main process
   // Still joined at startup means the app did not close cleanly: that access ends now.
   void leaveJoined();
+  guard(false); // left behind if the app did not close cleanly
   createWindow();
   void refreshClaude().catch(() => {}); // pressing Start or joining connects again and reports why it failed
 });

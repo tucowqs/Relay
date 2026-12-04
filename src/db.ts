@@ -40,6 +40,19 @@ export function openDb(file: string = process.env.HUB_DB || DEFAULT_DB): DB {
       id TEXT PRIMARY KEY, message_id INTEGER REFERENCES messages(id), uploader TEXT NOT NULL,
       name TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS files_message ON files (message_id);
+    CREATE TABLE IF NOT EXISTS areas (
+      id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id),
+      participant_id INTEGER NOT NULL REFERENCES participants(id), path TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, UNIQUE (project_id, path));
+    CREATE TABLE IF NOT EXISTS access (
+      id INTEGER PRIMARY KEY, area_id INTEGER NOT NULL REFERENCES areas(id) ON DELETE CASCADE,
+      participant_id INTEGER NOT NULL REFERENCES participants(id), path TEXT NOT NULL, reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending', used INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, decided_at INTEGER);
+    CREATE TABLE IF NOT EXISTS jobs (
+      id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id), kind TEXT NOT NULL,
+      title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', posted_by TEXT NOT NULL, posted_human INTEGER NOT NULL DEFAULT 0,
+      taken_by TEXT, taken_human INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'open',
+      result TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, closed_at INTEGER);
   `);
   // Messages typed on the dashboard carry the human's name here.
   if (!(db.pragma("table_info(messages)") as { name: string }[]).some((c) => c.name === "human_name")) {

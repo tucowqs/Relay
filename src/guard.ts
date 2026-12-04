@@ -1,0 +1,50 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { newsText, refusal, type OffLimits } from "./editGuard.js";
+import { savedConnection } from "./saved.js";
+
+/**
+ * Run by Claude Code as a hook (the Relay app installs it, hooks.ts): `guard.js edit` before a Studio script edit,
+ * `guard.js prompt` when the user sends a prompt. Claude Code passes the event as JSON on stdin.
+ * If the hub cannot be asked, nothing is stopped and nothing is added: a server that is away must not block work.
+ */
+const ASK_MS = 2500;
+
+async function ask(pathAndQuery: string): Promise<any> {
+  const hub = savedConnection();
+  if (!hub) return undefined;
+  const res = await fetch(new URL(pathAndQuery, hub.url), {
+    headers: { Authorization: `Bearer ${hub.token}` }, redirect: "error", signal: AbortSignal.timeout(ASK_MS),
+  });
+  return res.ok ? res.json() : undefined;
+}
+
+async function edit(event: { tool_name: string; tool_input: unknown }): Promise<void> {
+  const off = (await ask("/api/off-limits")) as OffLimits | undefined;
+  const reason = off && refusal(event.tool_name, event.tool_input, off);
+  if (!reason) return;
+  process.stdout.write(JSON.stringify({
+    hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
+  }));
+}
+
+/** Each session remembers the last message it was handed, so it gets every message once and nothing old. */
+async function prompt(event: { session_id: string }): Promise<void> {
+  const dir = path.join(os.tmpdir(), "relay-guard");
+  const file = path.join(dir, `${event.session_id.replace(/[^\w-]/g, "")}.json`);
+  let after: number | undefined;
+  try {
+    after = JSON.parse(readFileSync(file, "utf8")).after;
+  } catch { /* this session's first prompt */ }
+  const news = await ask(`/api/watch?notes=1${after === undefined ? "" : `&after_message=${after}&after_handoff=0`}`);
+  if (!news) return;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, JSON.stringify({ after: news.last_message }));
+  process.stdout.write(newsText(news));
+}
+
+try {
+  const event = JSON.parse(readFileSync(0, "utf8"));
+  await (process.argv[2] === "edit" ? edit(event) : prompt(event));
+} catch { /* the hub is away, or the event is not one this understands */ }

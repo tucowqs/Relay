@@ -4,8 +4,11 @@ import { attachFile } from "./files.js";
 import { logEvent } from "./events.js";
 import { findByName, type Participant } from "./participants.js";
 
-/** A "question" or "answer" starts a turn in other people's open sessions; a "note" waits in the inbox. */
-export type MessageKind = "note" | "question" | "answer";
+/**
+ * A "question", "answer" or "request" starts a turn in other people's open sessions; a "note" waits in the inbox.
+ * A "request" asks the owner of an area for leave to edit inside it.
+ */
+export type MessageKind = "note" | "question" | "answer" | "request";
 export interface Attached { id: string; name: string; size: number }
 export interface Message { id: number; from: string; to: string | null; body: string; kind: MessageKind; created_at: number; file?: Attached }
 
@@ -24,6 +27,7 @@ const toMessage = ({ file_id, file_name, file_size, ...m }: Row): Message =>
 export function postMessage(db: DB, me: Participant, projectId: number, to: string | null | undefined, body: string, now: number,
   kind: MessageKind = "note", fileId?: string) {
   const target = to && to.toLowerCase() !== "all" ? findByName(db, to) : null;
+  if (kind === "request" && !target) throw new HubError(400, "A request goes to one person");
   if (kind === "answer" && !target) throw new HubError(400, "An answer goes to the person who asked: set \"to\"");
   if (kind !== "note") {
     const { n } = db.prepare("SELECT COUNT(*) n FROM messages WHERE from_id = ? AND kind != 'note' AND created_at > ?")
@@ -45,13 +49,13 @@ export function postMessage(db: DB, me: Participant, projectId: number, to: stri
  * Questions and answers for the caller that are newer than `after`. Nothing is marked read, so they also stay in the
  * inbox for a session that was not open to see them.
  */
-export function wakingMessages(db: DB, me: Participant, projectId: number, after: number): Message[] {
+export function wakingMessages(db: DB, me: Participant, projectId: number, after: number, notesToo = false): Message[] {
   return (db
     .prepare(
-      `${SELECT} WHERE m.project_id = @project AND m.id > @after AND m.kind != 'note' AND m.from_id != @me
+      `${SELECT} WHERE m.project_id = @project AND m.id > @after AND (m.kind != 'note' OR @notes = 1) AND m.from_id != @me
          AND (m.to_id = @me OR m.to_id IS NULL) ORDER BY m.id LIMIT 20`,
     )
-    .all({ project: projectId, after, me: me.id }) as Row[]).map(toMessage);
+    .all({ project: projectId, after, me: me.id, notes: notesToo ? 1 : 0 }) as Row[]).map(toMessage);
 }
 
 export const lastMessageId = (db: DB, projectId: number) =>
@@ -75,6 +79,27 @@ export function postHumanMessage(db: DB, username: string, projectId: number, to
     logEvent(db, projectId, "message", { id, from: `${username} (human)`, to: target?.name ?? null }, now);
     return id;
   })();
+}
+
+/** Whoever did something: a participant's Claude, or a person using the dashboard under their name. */
+export type Actor = { claude: Participant } | { human: string };
+export const actorName = (by: Actor) => ("claude" in by ? by.claude.name : by.human);
+export const sameActor = (by: Actor, name: string, human: boolean) =>
+  "human" in by === human && actorName(by).toLowerCase() === name.toLowerCase();
+
+/**
+ * Tells one participant's Claude what the hub did with their card or request. A recipient who has left is not told,
+ * and one who has used up their wake-ups gets it in the inbox instead.
+ */
+export function tell(db: DB, by: Actor, projectId: number, to: string, body: string, now: number, kind: MessageKind): void {
+  const send = (as: MessageKind) =>
+    "claude" in by ? postMessage(db, by.claude, projectId, to, body, now, as) : postHumanMessage(db, by.human, projectId, to, body, now);
+  try {
+    send(kind);
+  } catch (e) {
+    if (e instanceof HubError && e.status === 429) send("note");
+    else if (!(e instanceof HubError && e.status === 404)) throw e;
+  }
 }
 
 /** Unread messages for the caller (direct, or broadcasts since they joined); marks them read. */

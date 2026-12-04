@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import express, { type Request, type Response, type Router } from "express";
+import * as areas from "./areas.js";
 import * as claims from "./claims.js";
 import type { DB } from "./db.js";
 import { HubError } from "./errors.js";
@@ -7,6 +8,7 @@ import { eventsSince } from "./events.js";
 import { MAX_FILE_BYTES } from "./fileNames.js";
 import { readFile, saveFile, sentFileIds } from "./files.js";
 import { proof, proofId } from "./follow.js";
+import * as jobs from "./jobs.js";
 import { handoffsAfter, lastHandoffId, readHandoffs, writeHandoff } from "./handoffs.js";
 import { lastMessageId, postMessage, readInbox, wakingMessages } from "./messages.js";
 import { findByToken, resolveProject, revokeParticipant, type Participant } from "./participants.js";
@@ -124,7 +126,11 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
   router.post("/api/claim", (req, res) => {
     const me = bearer(req);
     const b = s.claimBody.parse(req.body);
-    res.json({ claim: claims.claim(db, me, projectId(ctx, b.project), b.path, b.note, b.force, now()) });
+    const id = projectId(ctx, b.project);
+    areas.mayEdit(db, me, id, b.path, now()); // force takes over a claim, never someone's area
+    const claim = claims.claim(db, me, id, b.path, b.note, b.force, now());
+    areas.markUsed(db, me, b.path);
+    res.json({ claim });
   });
 
   router.post("/api/heartbeat", (req, res) => {
@@ -144,8 +150,94 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
   router.get("/api/who-is-on", (req, res) => {
     const who = reader(req);
     const q = s.whoQuery.parse(req.query);
-    const claim = claims.listClaims(db, projectId(ctx, q.project), now(), q.path)[0] ?? null;
-    res.json({ path: q.path, claim: who ? claim : redactDeep(claim) });
+    const id = projectId(ctx, q.project);
+    const claim = claims.listClaims(db, id, now(), q.path)[0] ?? null;
+    const area = areas.listAreas(db, id).find((a) => areas.covers(a.path, q.path)) ?? null;
+    res.json(who ? { path: q.path, claim, area } : redactDeep({ path: q.path, claim, area }));
+  });
+
+  router.post("/api/area", (req, res) => {
+    const me = bearer(req);
+    const b = s.areaBody.parse(req.body);
+    res.json({ area: areas.ownArea(db, me, projectId(ctx, b.project), b.path, b.note, now()) });
+  });
+
+  router.post("/api/area/remove", (req, res) => {
+    const me = bearer(req);
+    const b = s.pathBody.parse(req.body);
+    areas.dropArea(db, { claude: me }, false, projectId(ctx, b.project), b.path, now());
+    res.json({ ok: true });
+  });
+
+  router.post("/api/access", (req, res) => {
+    const me = bearer(req);
+    const b = s.accessBody.parse(req.body);
+    res.json({ request: areas.requestAccess(db, me, projectId(ctx, b.project), b.path, b.reason, now()) });
+  });
+
+  router.post("/api/access/decide", (req, res) => {
+    const me = bearer(req);
+    const b = s.decideBody.parse(req.body);
+    areas.decideAccess(db, { claude: me }, false, projectId(ctx, b.project), b.id, b.approve, now());
+    res.json({ ok: true });
+  });
+
+  router.get("/api/jobs", (req, res) => {
+    bearer(req);
+    res.json({ jobs: jobs.listJobs(db, projectId(ctx, s.projectQuery.parse(req.query).project), now()) });
+  });
+
+  router.post("/api/job", (req, res) => {
+    const me = bearer(req);
+    const { project, ...card } = s.jobBody.parse(req.body);
+    res.json({ job: jobs.postJob(db, { claude: me }, projectId(ctx, project), card, now()) });
+  });
+
+  router.post("/api/job/take", (req, res) => {
+    const me = bearer(req);
+    const b = s.jobIdBody.parse(req.body);
+    res.json({ job: jobs.takeJob(db, { claude: me }, projectId(ctx, b.project), b.id, now()) });
+  });
+
+  router.post("/api/job/close", (req, res) => {
+    const me = bearer(req);
+    const b = s.closeJobBody.parse(req.body);
+    res.json({ job: jobs.closeJob(db, { claude: me }, projectId(ctx, b.project), b.id, b.result, now()) });
+  });
+
+  /** What the caller must leave alone right now. Asked by the edit guard before a script is changed (guard.ts). */
+  router.get("/api/off-limits", (req, res) => {
+    const me = bearer(req);
+    const id = projectId(ctx, s.projectQuery.parse(req.query).project);
+    const { areas: owned, approved } = areas.offLimits(db, me, id, now());
+    const held = claims.listClaims(db, id, now()).filter((c) => c.participant_id !== me.id)
+      .map(({ path, holder, note }) => ({ path, holder, note }));
+    res.json({ areas: owned, approved, claims: held });
+  });
+
+  /** Everything a session needs when it starts, in one call. Reading it marks the inbox read. */
+  router.get("/api/catch-up", (req, res) => {
+    const me = bearer(req);
+    const id = projectId(ctx, s.projectQuery.parse(req.query).project);
+    const t = now();
+    const { name } = db.prepare("SELECT name FROM projects WHERE id = ?").get(id) as { name: string };
+    const people = db.prepare("SELECT id, name FROM participants WHERE revoked_at IS NULL ORDER BY name").all() as { id: number; name: string }[];
+    const access = areas.listAccess(db, id, t);
+    res.json({
+      project: name,
+      you: me.name,
+      people: people.map((p) => {
+        const seen = lastSeen.get(p.id);
+        return { name: p.name, seconds_since_seen: seen === undefined ? null : Math.floor((t - seen) / 1000) };
+      }),
+      claims: claims.listClaims(db, id, t).map(({ path, holder, note, held_seconds }) => ({ path, holder, note, held_seconds })),
+      areas: areas.listAreas(db, id).map(({ path, owner, note }) => ({ path, owner, note })),
+      requests_for_you: access.filter((x) => x.status === "pending" && x.owner === me.name),
+      your_requests: access.filter((x) => x.by === me.name),
+      jobs: jobs.listJobs(db, id, t).filter((j) => j.status !== "done"),
+      unread_messages: readInbox(db, me, id),
+      handoffs: readHandoffs(db, id, 5),
+    });
   });
 
   router.post("/api/message", (req, res) => {
@@ -181,7 +273,7 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
     const me = bearer(req);
     const q = s.watchQuery.parse(req.query);
     const id = projectId(ctx, q.project);
-    const messages = q.after_message === undefined ? [] : wakingMessages(db, me, id, q.after_message);
+    const messages = q.after_message === undefined ? [] : wakingMessages(db, me, id, q.after_message, q.notes === "1");
     const handoffs = q.after_handoff === undefined ? [] : handoffsAfter(db, me, id, q.after_handoff);
     res.json({
       messages,

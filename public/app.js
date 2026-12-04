@@ -164,5 +164,23 @@ $("text").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.ctrlKey && !$("send").disabled) $("compose").requestSubmit();
 });
 
+/** Used by render.js for the job board and owned areas. */
+async function boardAct(what, body) {
+  try {
+    const res = await fetch(`/api/human-${what}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project: $("project").value, ...body }),
+    });
+    if (res.status === 401) return showLogin(), "Log in first";
+    if (!res.ok) return (await res.json().catch(() => ({}))).error ?? "That did not work";
+    await refresh();
+    return null;
+  } catch {
+    return "The hub can't be reached";
+  }
+}
+setUpBoard(() => {});
+
 // Show the form only after the hub says we are not logged in.
 refresh().then(() => { if ($("app").hidden) $("login").hidden = false; });

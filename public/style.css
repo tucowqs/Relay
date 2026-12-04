@@ -22,6 +22,16 @@ textarea { font: inherit; padding: .35rem .6rem; resize: vertical; }
 .body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow-y: auto; }
 #messages .body { max-height: none; overflow-y: visible; }
 .path { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+form.small { display: grid; gap: .4rem; margin-bottom: .8rem; }
+li button { margin: .4rem .4rem 0 0; }
+li .row { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+li .row input { flex: 1; min-width: 8rem; margin-top: .4rem; }
+#jobs li.blocked { border-left: 3px solid #e5484d; }
+#jobs li.help { border-left: 3px solid #2f6fed; }
+#jobs li.question { border-left: 3px solid #d9a400; }
+#jobs li.done { opacity: .6; }
+#areas li.asking { border: 2px solid #2f6fed; }
+#board-status { color: #e5484d; min-height: 1.2em; margin: 0; }
 h3 { font-size: .8rem; margin: .5rem 0 .1rem; opacity: .65; }
 
 #offline { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 1rem; background: rgb(0 0 0 / 0.8); text-align: center; }

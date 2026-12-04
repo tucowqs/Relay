@@ -10,7 +10,7 @@ export async function startHub() {
   const clock = { now: 1_000_000 };
   addProject(db, "game");
   const tokens = { alice: addParticipant(db, "alice", clock.now), bob: addParticipant(db, "bob", clock.now) };
-  const server = createApp({ db, ownerKey: OWNER_KEY, now: () => clock.now }).listen(0, "127.0.0.1");
+  const server = createApp({ db, ownerKey: OWNER_KEY, ownerName: "host", now: () => clock.now }).listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 

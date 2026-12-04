@@ -42,7 +42,113 @@ function attachment(file) {
   return link;
 }
 
+/** A button that runs work once per click and cannot be pressed again while it runs. */
+function action(label, work) {
+  const button = el("button", "", label);
+  button.type = "button";
+  button.onclick = async () => {
+    button.disabled = true;
+    await work(button);
+    button.disabled = false;
+  };
+  return button;
+}
+
+const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+const actor = (name, human) => (human ? name : `${name}'s Claude`);
+const KINDS = { help: "Help wanted", question: "Question", blocked: "Blocked" };
+
+/**
+ * Changes the board or an area as the person signed in. The page supplies boardAct(what, body), which resolves to an
+ * error text or null: the web page posts to the hub, the app goes through its main process.
+ */
+async function change(what, body) {
+  const error = await boardAct(what, body);
+  $("board-status").textContent = error ?? "";
+  return !error;
+}
+
+/** Redraws a list only when its data changed, so a half-typed note in it is not wiped every few seconds. */
+function listOnce(id, data, items, render, empty) {
+  const signature = JSON.stringify(data);
+  if ($(id).dataset.signature === signature) return;
+  $(id).dataset.signature = signature;
+  list(id, items, render, empty);
+}
+
+function renderAreas(state) {
+  const mine = (owner) => same(owner, state.you) || same(state.host, state.you);
+  const rows = [...state.access.map((x) => ({ x })), ...state.areas.map((a) => ({ a }))];
+  listOnce("areas", [state.areas, state.access, state.you, state.host], rows, ({ a, x }) => {
+    const li = el("li", x?.status === "pending" ? "asking" : "");
+    if (x) {
+      li.append(el("div", "path", x.path));
+      li.append(el("div", "", x.status === "pending" ? `${x.by}'s Claude asks ${x.owner} to edit this` : `${x.by}'s Claude may edit this (approved by ${x.owner})`));
+      li.append(el("div", "body", x.reason));
+      if (x.status === "pending" && mine(x.owner)) {
+        li.append(action("Approve", () => change("access/decide", { id: x.id, approve: true })),
+          action("Decline", () => change("access/decide", { id: x.id, approve: false })));
+      }
+      return li;
+    }
+    li.append(el("div", "path", a.path), el("strong", "", `${a.owner} `), el("span", "meta", "ask before editing"));
+    if (a.note) li.append(el("div", "body", a.note));
+    if (mine(a.owner)) {
+      li.append(action("Remove", (button) => {
+        if (button.textContent === "Remove") return void (button.textContent = "Click again to remove");
+        return change("area/remove", { path: a.path });
+      }));
+    }
+    return li;
+  }, "Nobody owns an area");
+}
+
+function renderJobs(state) {
+  listOnce("jobs", state.jobs, state.jobs, (j) => {
+    const li = el("li", j.status === "done" ? "done" : j.kind);
+    li.append(el("div", "meta", `${KINDS[j.kind]} · ${actor(j.posted_by, j.posted_human)} · ${when(j.created_at)}`), el("strong", "", j.title));
+    if (j.body) li.append(el("div", "body", j.body));
+    if (j.status === "done") {
+      li.append(el("div", "meta", `Closed by ${actor(j.taken_by, j.taken_human)}`));
+      if (j.result) li.append(el("div", "body", j.result));
+      return li;
+    }
+    if (j.status === "taken") li.append(el("div", "meta", `Taken by ${actor(j.taken_by, j.taken_human)}`));
+    const buttons = el("div", "row");
+    if (j.status === "open") buttons.append(action("Take", () => change("job/take", { id: j.id })));
+    buttons.append(action("Close", () => {
+      const note = el("input");
+      note.placeholder = "How it ended (optional)";
+      note.maxLength = 4000;
+      buttons.replaceChildren(note, action("Close card", () => change("job/close", { id: j.id, result: note.value })));
+      note.focus();
+    }));
+    li.append(buttons);
+    return li;
+  }, "No cards. Post one when you or your Claude need help.");
+}
+
+/** The two small forms: post a card, and mark an area as yours. */
+function setUpBoard(afterChange) {
+  $("post-job").onsubmit = async (event) => {
+    event.preventDefault();
+    if (await change("job", { kind: $("job-kind").value, title: $("job-title").value, body: $("job-body").value })) {
+      $("job-title").value = $("job-body").value = "";
+    }
+    afterChange();
+  };
+  $("own-area").onsubmit = async (event) => {
+    event.preventDefault();
+    if (await change("area", { path: $("area-path").value, note: $("area-note").value })) $("area-path").value = $("area-note").value = "";
+    afterChange();
+  };
+}
+
 function render(state) {
+  // A host on an older version sends none of these.
+  state = { areas: [], access: [], jobs: [], host: null, ...state };
+  renderAreas(state);
+  renderJobs(state);
   $("text").placeholder = `Message as ${state.you} (Ctrl+Enter sends)`;
   $("join-code").hidden = !state.join_code;
   $("join-code").textContent = `Join code: ${state.join_code}`;

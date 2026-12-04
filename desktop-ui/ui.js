@@ -57,6 +57,7 @@ async function refresh() {
     show(s.hostedBefore ? "host" : "join");
     filled = true;
   }
+  $("guard").checked = s.guard;
   const inside = s.running || s.joinedCode !== null;
   const entering = inside && $("app").hidden;
   $("setup").hidden = inside;
@@ -159,6 +160,14 @@ document.addEventListener("drop", (e) => {
   $("text").focus();
 });
 
+/** Used by render.js for the job board and owned areas. */
+async function boardAct(what, body) {
+  const result = await window.hub.call("board", { what, body });
+  if (result.ok) await watch();
+  return result.ok ? null : result.error;
+}
+setUpBoard(() => {});
+
 /** Used by render.js for the button on an attached file. */
 async function saveFile(file) {
   const result = await window.hub.call("saveFile", { id: file.id, name: file.name });
@@ -219,6 +228,7 @@ on("start", async () => say(await call("start",
 on("stop", () => call("stop"));
 on("update", () => call("update"));
 on("leave", () => call("leave"));
+$("guard").onchange = () => call("setGuard", $("guard").checked).catch(() => {}).finally(refresh);
 window.hub.onChange(refresh);
 window.hub.onNotice((text) => say(text));
 refresh();

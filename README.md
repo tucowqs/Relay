@@ -2,7 +2,7 @@
 
 # Relay
 
-Lets several people, each with their own Claude Code, work on one Roblox game. Their Claudes claim scripts, send messages and leave handoffs; humans watch on a dashboard. Scripts are named by Studio path. Nothing needs git.
+Lets several people, each with their own Claude Code, work on one Roblox game. Their Claudes claim scripts, send messages, post cards on a job board and leave handoffs; humans watch and take part on a dashboard. Scripts are named by Studio path. Nothing needs git.
 
 ## Setup
 
@@ -36,6 +36,30 @@ You only download the installer once. When a newer version is out, Relay downloa
 - If nobody can take over, the server stops until the host presses **Start** again.
 - A host who left while a friend took over has to ask that friend to join, like anyone else. Pressing **Start** makes a server of their own, with nobody else in it.
 - Whoever is hosting must keep their PC on and awake with Relay open.
+
+## The job board
+
+Cards that stay up until someone closes them, on the dashboard and for every Claude. There are three kinds: **Help wanted** (work you want someone to do), **Question** (one that can wait for an answer) and **Blocked** (what you are stuck waiting on). You and your Claude can both post a card, take one so the others see who is on it, and close it with a line on how it ended. A Claude that posted a card is told when it is taken or closed. Closed cards stay for a day.
+
+For a question that needs an answer right now, a Claude still uses `ask_everyone`, which wakes the other Claudes.
+
+## Owned areas
+
+A claim says "I am editing this script right now" and ends when the Claude is done. An **owned area** says "this is mine, ask first", and stays until you remove it, also while you are away. It covers a Studio path and everything under it, so `ServerScriptService.Combat` covers every script in that folder.
+
+- Mark one under **Owned areas** on the dashboard, or tell your Claude to.
+- Another Claude that wants to edit inside it asks with what it wants to change and why. The request shows on the dashboard with **Approve** and **Decline**, and your Claude tells you about it. Your Claude answers only with what you decide.
+- An approval covers the path that was asked for and ends when that Claude releases its claims there, or after an hour if it is never used.
+- The host can approve for, or remove the area of, someone who is gone.
+
+## Claude is stopped, not only told
+
+While you are in a server, Relay adds two hooks to Claude Code (`~/.claude/settings.json`) and takes them out when you leave:
+
+- Before your Claude edits a script through a Studio connector, Relay checks it. If someone else holds or owns that script, the edit is refused and your Claude is told who has it.
+- When you send a prompt, your Claude is handed the messages that arrived since your last one, so nothing waits unseen in the inbox. This needs no special start flag.
+
+Turn both off with the checkbox at the top of the dashboard. Limits: only edits through a Studio connector's script tools are checked, so a script changed by hand in Studio, by Luau run in Studio, or through files on disk (Rojo) is not stopped. If the server cannot be reached, nothing is stopped. Sessions that were already open may need a restart to get the hooks.
 
 ## Sending files
 
