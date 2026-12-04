@@ -47,6 +47,8 @@ function ifHostLeaves(s) {
 // One window, two screens: the first screen until you host or join, then the dashboard.
 async function refresh() {
   const s = await call("state");
+  $("update").hidden = !s.update;
+  $("update").textContent = `Update available (${s.update}): restart to update`;
   if (!filled) {
     $("host-project").value = s.project;
     $("my-name").value = s.myName;
@@ -179,6 +181,7 @@ $("tab-join").onclick = () => show("join");
 on("start", async () => say(await call("start",
   { project: $("host-project").value, myName: $("my-name").value, listPublicly: $("list-publicly").checked })));
 on("stop", () => call("stop"));
+on("update", () => call("update"));
 on("leave", () => call("leave"));
 window.hub.onChange(refresh);
 window.hub.onNotice((text) => say(text));

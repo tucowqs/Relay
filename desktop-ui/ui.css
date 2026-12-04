@@ -1,4 +1,6 @@
 /* On top of ../public/style.css, which styles the dashboard itself. */
+#update { position: fixed; top: .6rem; right: .8rem; z-index: 5; background: #2f6fed; color: white; border: 1px solid #2f6fed; border-radius: 6px; cursor: pointer; }
+body:has(#update:not([hidden])) { padding-top: 3rem; }
 #setup { max-width: 34rem; margin: 0 auto; }
 nav { display: flex; gap: .5rem; margin-top: .8rem; }
 .tab { flex: 1; }

@@ -112,6 +112,10 @@ npx wrangler deploy
 
 The list is public and unauthenticated: anyone can publish any name. Codes can be guessed (lookups are limited to 20 a minute per address), so a private server is unlisted, not secret. Nobody gets access without the host approving.
 
+## Releasing
+
+Bump `version` in `package.json`, run `npm run exe`, and publish a GitHub release tagged `v<version>` with all three files from `release`: `RelaySetup.exe`, `RelaySetup.exe.blockmap` and `latest.yml`. Installed apps find updates through `latest.yml`, so a release without it updates nobody.
+
 ## Tests
 
 `npm test`

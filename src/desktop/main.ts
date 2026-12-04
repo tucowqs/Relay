@@ -13,6 +13,7 @@ import { connectClaude, connection, type Connection } from "./claude.js";
 import { directoryUrl, findServer, joinCode, joinStatus, listServers, requestJoin } from "./directory.js";
 import { canHost, createHost, LOCAL_URL } from "./host.js";
 import { createTakeover } from "./takeover.js";
+import { createUpdates } from "./update.js";
 import { fetchFile, HubAway, leaveServer, OldHub, openSession, readDashboard, sendMessage, uploadFile, SessionEnded, type Hub } from "./viewer.js";
 
 if (process.env.HUB_APPDATA) app.setPath("userData", process.env.HUB_APPDATA); // used for testing
@@ -179,6 +180,8 @@ const takeover = createTakeover({
   onChange: changed,
 });
 
+const updates = createUpdates(changed);
+
 const actions: Record<string, (arg: any) => unknown> = {
   state: () => {
     const s = load();
@@ -187,7 +190,7 @@ const actions: Record<string, (arg: any) => unknown> = {
     return { ...status, people: status.people.filter((p) => p.toLowerCase() !== myName.toLowerCase()),
       project: s.project ?? "mygame", listPublicly: s.listPublicly ?? false, myName,
       joinedCode: s.joined ? s.joinedCode ?? "" : null, hostedBefore: !!s.hostCode,
-      line: takeover.line() ?? null, canHost: canHost() };
+      line: takeover.line() ?? null, canHost: canHost(), update: updates.ready() };
   },
   async start(arg) {
     const { project, myName, listPublicly } = z.object({ project: name, myName: name, listPublicly: z.boolean() }).parse(arg);
@@ -206,6 +209,21 @@ const actions: Record<string, (arg: any) => unknown> = {
     return "Hosting. Restart Claude Code if this is your first time hosting or you changed your name or project.";
   },
   stop: () => host.stop(),
+  /** Closes Relay, installs the downloaded version and opens it again. */
+  async update() {
+    if (!updates.ready()) return;
+    const inside = host.isRunning() ? "Hosting stops (a friend's Relay takes over if one can). "
+      : load().joined ? "You leave the server and have to ask to join again. " : "";
+    const { response } = await dialog.showMessageBox(window!, {
+      type: "question", buttons: ["Update now", "Later"], defaultId: 0, cancelId: 1,
+      message: `Update Relay to ${updates.ready()}?`,
+      detail: `Relay closes and opens again. ${inside}Open Claude Code sessions lose Relay until you restart them.`,
+    });
+    if (response !== 0) return;
+    // Done before the installer starts, because it closes Relay without waiting.
+    await (host.isRunning() ? host.stop() : leaveJoined());
+    updates.install();
+  },
   /** What the dashboard shows, or the reason it cannot be shown. */
   async dashboard() {
     try {

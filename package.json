@@ -1,6 +1,6 @@
 {
   "name": "relay",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,11 +14,12 @@
     "revoke-participant": "node dist/src/cli.js revoke-participant",
     "add-project": "node dist/src/cli.js add-project",
     "app": "tsc && electron .",
-    "exe": "tsc && electron-builder --win"
+    "exe": "tsc && electron-builder --win --publish never"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "better-sqlite3": "^13.2.0",
+    "electron-updater": "^6.8.11",
     "express": "^5.3.0",
     "zod": "^4.6.7"
   },
@@ -36,6 +37,11 @@
   "author": "Relay",
   "build": {
     "appId": "local.relay",
+    "publish": {
+      "provider": "github",
+      "owner": "tucowqs",
+      "repo": "Relay"
+    },
     "productName": "Relay",
     "files": [
       "dist/src/**",
@@ -52,7 +58,7 @@
     },
     "win": {
       "target": "nsis",
-      "signAndEditExecutable": false
+      "signExecutable": false
     },
     "nsis": {
       "oneClick": true,

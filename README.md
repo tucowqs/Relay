@@ -24,6 +24,10 @@ On the **Join** tab, enter your name and the host's code (or click a server in t
 
 Restart Claude Code the first time. After that, an open session picks up a new join by itself.
 
+## Updates
+
+You only download the installer once. When a newer version is out, Relay downloads it and shows **Update available** in the top right. Click it to close Relay, update and open it again. As with any restart, a host has to press **Start** again and a friend has to ask to join again; restart Claude Code too. Versions up to 1.4.1 cannot update themselves, so install the next one by hand.
+
 ## Good to know
 
 - **Access is never saved.** Only people in the server right now have it. If you press **Leave** or close Relay as a friend, you have to ask to join again. If the host presses **Start** again, everyone has to ask again.
