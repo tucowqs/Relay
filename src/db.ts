@@ -36,6 +36,10 @@ export function openDb(file: string = process.env.HUB_DB || DEFAULT_DB): DB {
     CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id),
       type TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS files (
+      id TEXT PRIMARY KEY, message_id INTEGER REFERENCES messages(id), uploader TEXT NOT NULL,
+      name TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS files_message ON files (message_id);
   `);
   // Messages typed on the dashboard carry the human's name here.
   if (!(db.pragma("table_info(messages)") as { name: string }[]).some((c) => c.name === "human_name")) {

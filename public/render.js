@@ -25,6 +25,23 @@ function list(id, items, render, empty) {
 // People show as their name; what their Claude sends shows as "name's Claude".
 const sender = (from) => (from.endsWith(" (human)") ? from.slice(0, -" (human)".length) : `${from}'s Claude`);
 
+const sizeText = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+
+/** A message's attached file: a download link in a browser; in the app, a button (ui.js defines saveFile). */
+function attachment(file) {
+  const label = `📎 ${file.name} (${sizeText(file.size)})`;
+  if (typeof saveFile === "function") {
+    const button = el("button", "file", label);
+    button.type = "button";
+    button.onclick = () => saveFile(file);
+    return button;
+  }
+  const link = el("a", "file", label);
+  link.href = `/api/file/${encodeURIComponent(file.id)}?project=${encodeURIComponent($("project").value)}`;
+  link.download = file.name;
+  return link;
+}
+
 function render(state) {
   $("text").placeholder = `Message as ${state.you} (Ctrl+Enter sends)`;
   $("join-code").hidden = !state.join_code;
@@ -67,6 +84,7 @@ function render(state) {
     list("messages", state.messages, (m) => {
       const li = el("li");
       li.append(el("div", "meta", `${sender(m.from)} → ${m.to ?? "everyone"} · ${when(m.created_at)}`), el("div", "body", m.body));
+      if (m.file) li.append(attachment(m.file));
       return li;
     }, "No messages");
     if (atBottom) feed.scrollTop = feed.scrollHeight;

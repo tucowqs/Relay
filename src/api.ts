@@ -1,9 +1,11 @@
 import { randomBytes } from "node:crypto";
-import type { Request, Response, Router } from "express";
+import express, { type Request, type Response, type Router } from "express";
 import * as claims from "./claims.js";
 import type { DB } from "./db.js";
 import { HubError } from "./errors.js";
 import { eventsSince } from "./events.js";
+import { MAX_FILE_BYTES } from "./fileNames.js";
+import { readFile, saveFile, sentFileIds } from "./files.js";
 import { proof, proofId } from "./follow.js";
 import { handoffsAfter, lastHandoffId, readHandoffs, writeHandoff } from "./handoffs.js";
 import { lastMessageId, postMessage, readInbox, wakingMessages } from "./messages.js";
@@ -35,6 +37,24 @@ export interface Ctx {
 }
 
 export const projectId = ({ db, activeProject }: Ctx, requested?: string) => resolveProject(db, activeProject ?? requested);
+
+function sendFile(res: Response, file: { name: string; data: Buffer }): void {
+  res.attachment(file.name); // always a download, never shown as a page
+  res.setHeader("X-Relay-Name", encodeURIComponent(file.name));
+  res.type("application/octet-stream").send(file.data);
+}
+
+/** Takes a raw upload from whoever `identify` accepts. It runs first, so strangers cannot make the host buffer 50 MB. */
+export function uploadRoute(router: Router, ctx: Ctx, path: string, identify: (req: Request) => string): void {
+  router.post(path, (req, res, next) => {
+    res.locals.uploader = identify(req);
+    next();
+  }, express.raw({ type: "application/octet-stream", limit: MAX_FILE_BYTES }), (req, res) => {
+    const q = s.uploadQuery.parse(req.query);
+    if (!Buffer.isBuffer(req.body)) throw new HubError(400, "Send the file as application/octet-stream");
+    res.json({ file: saveFile(ctx.db, res.locals.uploader, q.name, req.body, ctx.now()) });
+  });
+}
 
 export function apiRoutes(router: Router, ctx: Ctx): void {
   const { db, now, hasSession, lastSeen } = ctx;
@@ -131,7 +151,26 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
   router.post("/api/message", (req, res) => {
     const me = bearer(req);
     const b = s.messageBody.parse(req.body);
-    res.json({ id: postMessage(db, me, projectId(ctx, b.project), b.to, b.body, now(), b.kind) });
+    res.json({ id: postMessage(db, me, projectId(ctx, b.project), b.to, b.body, now(), b.kind, b.file_id) });
+  });
+
+  uploadRoute(router, ctx, "/api/upload", (req) => `p:${bearer(req).id}`);
+
+  /** A dashboard session sees every message, so every file; a participant only those sent by or to them. */
+  router.get("/api/file/:id", (req, res) => {
+    const who = reader(req);
+    const id = projectId(ctx, s.projectQuery.parse(req.query).project);
+    sendFile(res, readFile(db, id, String(req.params.id), who?.id ?? null));
+  });
+
+  // A standby already holds every message (/api/replica), so it may copy every attached file too.
+  router.get("/api/replica/files", (req, res) => {
+    bearer(req);
+    res.json({ files: sentFileIds(db) });
+  });
+  router.get("/api/replica/file/:id", (req, res) => {
+    bearer(req);
+    sendFile(res, readFile(db, null, String(req.params.id), null));
   });
 
   /**

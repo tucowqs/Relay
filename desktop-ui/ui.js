@@ -104,9 +104,15 @@ $("compose").onsubmit = async (event) => {
   event.preventDefault();
   const status = $("send-status");
   if ($("to").selectedIndex < 0) return void (status.textContent = "Choose who to send to");
+  const picked = $("file").files[0];
+  if (!picked && !$("text").value.trim()) return void (status.textContent = "Write a message or attach a file");
+  if (picked && picked.size > 50 * 1024 * 1024) return void (status.textContent = "Files can be up to 50 MB");
   $("send").disabled = true;
-  const result = await window.hub.call("sendMessage", { to: $("to").value || null, body: $("text").value });
-  if (result.ok) $("text").value = "";
+  status.textContent = picked ? "Sending file..." : "";
+  const to = $("to").value || null; // read before the file, in case the choice changes meanwhile
+  const file = picked && { name: picked.name, data: new Uint8Array(await picked.arrayBuffer()) };
+  const result = await window.hub.call("sendMessage", { to, body: $("text").value, file });
+  if (result.ok) $("text").value = $("file").value = "";
   status.textContent = result.ok ? "Sent" : result.error;
   $("send").disabled = false;
   watch();
@@ -114,6 +120,12 @@ $("compose").onsubmit = async (event) => {
 $("text").onkeydown = (e) => {
   if (e.key === "Enter" && e.ctrlKey && !$("send").disabled) $("compose").requestSubmit();
 };
+
+/** Used by render.js for the button on an attached file. */
+async function saveFile(file) {
+  const result = await window.hub.call("saveFile", { id: file.id, name: file.name });
+  if (!result.ok) say(result.error, true);
+}
 
 function show(tab) {
   for (const name of ["host", "join"]) {

@@ -67,32 +67,38 @@ export function createHubClient(hubUrl: string, token: string, follow?: Follow, 
     return true;
   }
 
-  /** One try. No reply at all gives undefined; a reply that is not the hub's JSON has no data. */
-  async function attempt(path: string, params: Record<string, unknown>, method: "GET" | "POST") {
+  /** One try. No reply at all gives undefined; a reply that is not the hub's JSON (or a file) has no data. */
+  async function attempt(path: string, params: Record<string, unknown>, method: "GET" | "POST", upload?: Buffer) {
     const url = new URL(path, base);
-    if (method === "GET") {
+    if (method === "GET" || upload) {
       for (const [k, v] of Object.entries(params)) if (v !== undefined) url.searchParams.set(k, String(v));
     }
     try {
       const res = await fetch(url, {
         method,
-        headers: { Authorization: `Bearer ${token}`, ...(method === "POST" ? { "Content-Type": "application/json" } : {}) },
-        body: method === "POST" ? JSON.stringify(params) : undefined,
+        headers: { Authorization: `Bearer ${token}`,
+          ...(method === "POST" ? { "Content-Type": upload ? "application/octet-stream" : "application/json" } : {}) },
+        body: upload ? new Uint8Array(upload) : method === "POST" ? JSON.stringify(params) : undefined,
         redirect: "error",
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(upload || path.startsWith("/api/file/") ? 5 * 60_000 : 20_000),
       });
+      const name = res.headers.get("x-relay-name");
+      if (res.ok && name !== null) {
+        return { res, data: { name: decodeURIComponent(name), data: Buffer.from(await res.arrayBuffer()) } as any };
+      }
       return { res, data: (await res.json().catch(() => null)) as any };
     } catch {
       return undefined;
     }
   }
 
-  return async function request(path: string, params: Record<string, unknown>, method: "GET" | "POST" = "POST"): Promise<any> {
-    let reply = await attempt(path, params, method);
+  return async function request(path: string, params: Record<string, unknown>, method: "GET" | "POST" = "POST",
+    upload?: Buffer): Promise<any> {
+    let reply = await attempt(path, params, method, upload);
     // The user left and joined again while this session was open.
-    if ((!reply?.data || reply.res.status === 401) && rejoined()) reply = await attempt(path, params, method);
+    if ((!reply?.data || reply.res.status === 401) && rejoined()) reply = await attempt(path, params, method, upload);
     // The host left: if someone took over, carry on there.
-    if (!reply?.data && (await moved())) reply = await attempt(path, params, method);
+    if (!reply?.data && (await moved())) reply = await attempt(path, params, method, upload);
     if (!reply) {
       throw new HubRequestError(0, `Cannot reach the hub at ${base.origin}. The host's Relay is closed and nobody has taken over yet, or it restarted and has a new address. ${RECONNECT}`);
     }

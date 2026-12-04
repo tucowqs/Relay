@@ -1,6 +1,6 @@
 import express, { type Router } from "express";
 import path from "node:path";
-import { projectId, type Ctx } from "./api.js";
+import { projectId, uploadRoute, type Ctx } from "./api.js";
 import { listClaims, purgeExpired } from "./claims.js";
 import { ROOT } from "./db.js";
 import { HubError } from "./errors.js";
@@ -42,12 +42,18 @@ export function dashboardRoutes(router: Router, ctx: Ctx): void {
     }));
   });
 
-  // The only write a dashboard session may make. Participant tokens use /api/message instead.
+  // The only writes a dashboard session may make. Participant tokens use /api/upload and /api/message instead.
+  uploadRoute(router, ctx, "/api/human-upload", (req) => {
+    const who = ctx.viewer(req);
+    if (who === undefined) throw new HubError(401, "Log in first");
+    return `h:${who}`;
+  });
+
   router.post("/api/human-message", (req, res) => {
     const who = ctx.viewer(req);
     if (who === undefined) throw new HubError(401, "Log in first");
     const b = humanMessageBody.parse(req.body);
-    res.json({ id: postHumanMessage(db, who, projectId(ctx, b.project), b.to, b.body, now()) });
+    res.json({ id: postHumanMessage(db, who, projectId(ctx, b.project), b.to, b.body, now(), b.file_id) });
   });
 
   // Change notifications only; the page refetches /api/state. Polling the DB also catches CLI writes.

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FILE_ID } from "./fileNames.js";
 
 export const studioPath = z
   .string()
@@ -16,6 +17,7 @@ export const name = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$/, "1-40 letters, digits, spaces, _ or -");
 
 const project = name.optional();
+const fileId = z.string().regex(FILE_ID, "Not a file id");
 const text = (max: number) => z.string().max(max);
 
 export const claimBody = z.strictObject({ project, path: studioPath, note: text(500).default(""), force: z.boolean().default(false) });
@@ -25,12 +27,14 @@ export const messageBody = z.strictObject({
   to: name.nullish(), // omitted, null or "all" = everyone
   body: text(100_000).min(1),
   kind: z.enum(["note", "question", "answer"]).default("note"),
+  file_id: fileId.optional(),
 });
 export const humanMessageBody = z.strictObject({
   project,
   to: name.nullish(),
-  body: z.string().trim().min(1).max(4_000),
-});
+  body: z.string().trim().max(4_000),
+  file_id: fileId.optional(),
+}).refine((m) => m.body || m.file_id, { message: "Write a message or attach a file", path: ["body"] });
 export const handoffBody = z.strictObject({
   project,
   summary: text(5_000).min(1),
@@ -41,6 +45,8 @@ export const handoffBody = z.strictObject({
 
 export const proveBody = z.strictObject({ who: z.string().regex(/^[0-9a-f]{64}$/), nonce: z.string().regex(/^[\w-]{16,100}$/) });
 export const standbyBody = z.strictObject({ can_host: z.boolean() });
+
+export const uploadQuery = z.object({ project, name: z.string().min(1).max(300) });
 
 export const projectQuery = z.object({ project });
 export const whoQuery = z.object({ project, path: studioPath });

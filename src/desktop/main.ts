@@ -1,9 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage } from "electron";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from "electron";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { z, ZodError } from "zod";
 import { ROOT } from "../db.js";
+import { FILE_ID, MAX_FILE_BYTES, safeName } from "../fileNames.js";
+import { filesDir } from "../files.js";
 import { findByToken, revokeOthers, revokeParticipant } from "../participants.js";
 import type { WatchMode } from "../mcpServer.js";
 import { humanMessageBody, name } from "../schemas.js";
@@ -11,7 +13,7 @@ import { connectClaude, connection, type Connection } from "./claude.js";
 import { directoryUrl, findServer, joinCode, joinStatus, listServers, requestJoin } from "./directory.js";
 import { canHost, createHost, LOCAL_URL } from "./host.js";
 import { createTakeover } from "./takeover.js";
-import { HubAway, leaveServer, OldHub, openSession, readDashboard, sendMessage, SessionEnded, type Hub } from "./viewer.js";
+import { fetchFile, HubAway, leaveServer, OldHub, openSession, readDashboard, sendMessage, uploadFile, SessionEnded, type Hub } from "./viewer.js";
 
 if (process.env.HUB_APPDATA) app.setPath("userData", process.env.HUB_APPDATA); // used for testing
 else migrateOldData();
@@ -153,6 +155,8 @@ const takeover = createTakeover({
     host.use(data(hostDb)); // closes it if it was open, so it can be replaced
     copyFileSync(data("replica.db"), data(hostDb));
     for (const leftover of ["-wal", "-shm"]) rmSync(data(hostDb + leftover), { force: true });
+    rmSync(filesDir(data(hostDb)), { recursive: true, force: true });
+    if (existsSync(filesDir(data("replica.db")))) cpSync(filesDir(data("replica.db")), filesDir(data(hostDb)), { recursive: true });
     // The old host left, so their access ends with it.
     if (server.host && server.host.toLowerCase() !== s.myName?.toLowerCase()) {
       try {
@@ -214,10 +218,28 @@ const actions: Record<string, (arg: any) => unknown> = {
     }
   },
   async sendMessage(arg) {
-    const { to, body } = humanMessageBody.parse(arg);
-    await onDashboard((url, cookie) => sendMessage(url, cookie, { to, body })).catch((e) => {
+    const { file, ...message } = z.object({ to: z.string().nullish(), body: z.string(),
+      file: z.object({ name: z.string().min(1).max(300), data: z.instanceof(Uint8Array) }).optional() }).parse(arg);
+    if (file && file.data.length > MAX_FILE_BYTES) throw new Error("Files can be up to 50 MB");
+    // A stand-in id lets a message that is only a file pass the check before it is uploaded.
+    const { to, body } = humanMessageBody.parse({ ...message, file_id: file ? "0".repeat(24) : undefined });
+    await onDashboard(async (url, cookie) => {
+      const file_id = file && await uploadFile(url, cookie, file.name, file.data);
+      await sendMessage(url, cookie, { to, body, file_id });
+    }).catch((e) => {
       throw e instanceof HubAway || e instanceof SessionEnded ? new Error("Not sent: the server can't be reached.") : e;
     });
+  },
+  /** Saves an attached file where the person chooses, and shows it there. It is never opened or run for them. */
+  async saveFile(arg) {
+    const file = z.object({ id: z.string().regex(FILE_ID), name: z.string().max(300) }).parse(arg);
+    const choice = await dialog.showSaveDialog(window!, { defaultPath: path.join(app.getPath("downloads"), safeName(file.name)) });
+    if (choice.canceled || !choice.filePath) return;
+    const contents = await onDashboard((url, cookie) => fetchFile(url, cookie, file.id)).catch((e) => {
+      throw e instanceof HubAway || e instanceof SessionEnded ? new Error("Not saved: the server can't be reached.") : e;
+    });
+    writeFileSync(choice.filePath, contents);
+    shell.showItemInFolder(choice.filePath);
   },
   /** Back to the first screen, giving up access to the server. */
   leave: leaveJoined,

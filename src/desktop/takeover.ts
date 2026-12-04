@@ -1,6 +1,9 @@
-import { renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { FILE_ID } from "../fileNames.js";
+import { filesDir } from "../files.js";
 import { knowsToken, lookUp } from "../follow.js";
-import { fetchReplica, HubAway, standBy, type Hub, type StandbyReply } from "./viewer.js";
+import { fetchReplica, fetchReplicaFile, replicaFiles, HubAway, standBy, type Hub, type StandbyReply } from "./viewer.js";
 
 const TIMING = {
   check: 5_000,
@@ -35,6 +38,26 @@ export function createTakeover(opts: {
   let looked = -Infinity;
   let busy = false;
 
+  let copying = false;
+  /** Copies attached files not held yet. It runs beside the checks, so a large file does not delay checking in. */
+  async function copyFiles(at: Hub): Promise<void> {
+    if (copying) return;
+    copying = true;
+    try {
+      const dir = filesDir(opts.replicaFile);
+      const wanted = (await replicaFiles(at)).filter((id) => FILE_ID.test(id)); // ids become file names
+      mkdirSync(dir, { recursive: true });
+      for (const old of readdirSync(dir)) if (!wanted.includes(old)) rmSync(path.join(dir, old), { force: true });
+      for (const id of wanted) {
+        const file = path.join(dir, id);
+        if (existsSync(file)) continue;
+        writeFileSync(file + ".new", await fetchReplicaFile(at, id));
+        renameSync(file + ".new", file);
+      }
+    } catch { /* tried again at the next check; an older host has no files */ }
+    copying = false;
+  }
+
   async function check(): Promise<void> {
     const at = opts.joined();
     if (!at) return void (last = awaySince = freeSince = undefined);
@@ -49,6 +72,7 @@ export function createTakeover(opts: {
         renameSync(opts.replicaFile + ".new", opts.replicaFile); // never a half-written copy
         copy = { code: at.code, version };
       }
+      void copyFiles(at);
       if (changed) opts.onChange();
     } catch (e) {
       if (!(e instanceof HubAway)) return; // removed by the host, or an older host: nothing to follow

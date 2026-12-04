@@ -128,17 +128,30 @@ $("compose").addEventListener("submit", async (event) => {
   event.preventDefault();
   const status = $("send-status");
   if ($("to").selectedIndex < 0) return void (status.textContent = "Choose who to send to");
+  const file = $("file").files[0];
+  if (!file && !$("text").value.trim()) return void (status.textContent = "Write a message or attach a file");
+  if (file && file.size > 50 * 1024 * 1024) return void (status.textContent = "Files can be up to 50 MB");
+  const to = $("to").value || null;
   $("send").disabled = true;
-  status.textContent = "";
+  status.textContent = file ? "Sending file..." : "";
   try {
+    let fileId;
+    if (file) {
+      const up = await fetch(`/api/human-upload?name=${encodeURIComponent(file.name)}`,
+        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+      if (up.status === 401) return showLogin();
+      const reply = await up.json().catch(() => ({}));
+      if (!up.ok) throw new Error(reply.error ?? "Not sent");
+      fileId = reply.file.id;
+    }
     const res = await fetch("/api/human-message", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ project: $("project").value, to: $("to").value || null, body: $("text").value }),
+      body: JSON.stringify({ project: $("project").value, to, body: $("text").value, file_id: fileId }),
     });
     if (res.status === 401) return showLogin();
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Not sent");
-    $("text").value = "";
+    $("text").value = $("file").value = "";
     status.textContent = "Sent";
     await refresh();
   } catch (e) {

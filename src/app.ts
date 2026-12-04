@@ -45,7 +45,7 @@ export function createApp(opts: { db: DB; ownerKey?: string; now?: () => number;
     }
     if (err instanceof HubError) return void res.status(err.status).json({ error: err.message, details: err.details });
     const status = (err as { status?: number }).status;
-    if (status && status < 500) return void res.status(status).json({ error: "Bad request" });
+    if (status && status < 500) return void res.status(status).json({ error: status === 413 ? "Too large (files can be up to 50 MB)" : "Bad request" });
     console.error("Internal error:", err instanceof Error ? err.name : typeof err);
     res.status(500).json({ error: "Internal error" });
   };

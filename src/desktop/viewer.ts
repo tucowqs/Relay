@@ -52,8 +52,32 @@ export async function openSession(hub: Hub): Promise<string> {
 export const readDashboard = async (url: string, session: string) => json(await call(`${url}/api/state`, { Cookie: session }));
 
 /** A message typed by the person, sent under their own name. */
-export const sendMessage = async (url: string, session: string, message: { to?: string | null; body: string }) =>
+export const sendMessage = async (url: string, session: string, message: { to?: string | null; body: string; file_id?: string }) =>
   json(await call(`${url}/api/human-message`, { Cookie: session }, message));
+
+const TRANSFER_MS = 5 * 60_000;
+const transfer = (url: string, init: RequestInit) =>
+  fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(TRANSFER_MS) }).catch(() => { throw new HubAway(); });
+
+/** Uploads a file the person attached; returns the id to send it with. */
+export async function uploadFile(url: string, session: string, name: string, data: Uint8Array): Promise<string> {
+  const res = await transfer(`${url}/api/human-upload?name=${encodeURIComponent(name)}`,
+    { method: "POST", headers: { Cookie: session, "Content-Type": "application/octet-stream" }, body: new Uint8Array(data) });
+  return (await json(res)).file.id;
+}
+
+async function bytes(url: string, headers: Record<string, string>): Promise<Buffer> {
+  const res = await transfer(url, { headers });
+  if (!res.ok) await json(res); // throws with the hub's reason
+  return Buffer.from(await res.arrayBuffer().catch(() => { throw new HubAway(); }));
+}
+
+export const fetchFile = (url: string, session: string, id: string) => bytes(`${url}/api/file/${id}`, { Cookie: session });
+
+/** For a standby's copy of the server: the ids of all attached files, and each one's contents. */
+export const replicaFiles = async (hub: Hub): Promise<string[]> =>
+  (await json(await call(`${hub.url}/api/replica/files`, bearer(hub)))).files;
+export const fetchReplicaFile = (hub: Hub, id: string) => bytes(`${hub.url}/api/replica/file/${id}`, bearer(hub));
 
 /** Gives up this person's access. */
 export const leaveServer = async (hub: Hub) => json(await call(`${hub.url}/api/leave`, bearer(hub), {}));
