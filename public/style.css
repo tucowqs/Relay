@@ -17,6 +17,7 @@ textarea { font: inherit; padding: .35rem .6rem; resize: vertical; }
 #messages { max-height: 55vh; overflow-y: auto; }
 .meta { opacity: .65; font-size: .85em; }
 .body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow-y: auto; }
+#messages .body { max-height: none; overflow-y: visible; }
 .path { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 h3 { font-size: .8rem; margin: .5rem 0 .1rem; opacity: .65; }
 
