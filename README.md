@@ -1,3 +1,5 @@
+<img src="build/icon.png" alt="" width="128">
+
 # Relay
 
 Lets several people, each with their own Claude Code, work on one Roblox game. Their Claudes claim scripts, send messages and leave handoffs; humans watch on a dashboard. Scripts are named by Studio path. Nothing needs git.
