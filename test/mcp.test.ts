@@ -49,6 +49,7 @@ test("the watchdog pushes questions, answers and (only when the user allows) han
     await alice.client.callTool({ name: "ask_everyone", arguments: { question: "anyone have a coin mesh?" } });
     await settle();
     await bob.client.callTool({ name: "answer", arguments: { to: "alice", body: "use 123" } });
+    await settle(); // each session polls on its own timer, so let the answer arrive before there is a handoff
     const handoff = { summary: "s", changed_paths: ["ServerScriptService.Shop"], verify_in_studio: "v" };
     await alice.client.callTool({ name: "write_handoff", arguments: { ...handoff, unfinished: "wire the button" } });
     await bob.client.callTool({ name: "write_handoff", arguments: { ...handoff, unfinished: "bob's leftovers" } });
