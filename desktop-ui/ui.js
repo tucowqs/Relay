@@ -123,6 +123,42 @@ $("text").onkeydown = (e) => {
   if (e.key === "Enter" && e.ctrlKey && !$("send").disabled) $("compose").requestSubmit();
 };
 
+// A file dropped anywhere on the dashboard is attached to the message; Send still has to be pressed.
+const draggingFiles = (e) => e.dataTransfer.types.includes("Files");
+const canAttach = () => !$("app").hidden && !$("board").inert;
+let dragDone = null;
+
+function markDrop(on) {
+  clearTimeout(dragDone);
+  $("compose").classList.toggle("dropping", on);
+}
+
+document.addEventListener("dragover", (e) => {
+  if (!draggingFiles(e)) return; // dragged text still works as usual
+  e.preventDefault();
+  e.dataTransfer.dropEffect = canAttach() ? "copy" : "none";
+  if (!canAttach()) return;
+  markDrop(true);
+  // dragover repeats while the file is over the window, so silence means it left or was cancelled.
+  dragDone = setTimeout(markDrop, 200, false);
+});
+
+document.addEventListener("drop", (e) => {
+  if (!draggingFiles(e)) return;
+  e.preventDefault();
+  markDrop(false);
+  if (!canAttach()) return;
+  const status = $("send-status");
+  const { files, items } = e.dataTransfer;
+  if (files.length !== 1) return void (status.textContent = "One file per message. Zip several files first.");
+  if (items[0].webkitGetAsEntry()?.isDirectory) return void (status.textContent = "Zip a folder before attaching it");
+  if (files[0].size > 50 * 1024 * 1024) return void (status.textContent = "Files can be up to 50 MB");
+  $("file").files = files;
+  status.textContent = `Attached ${files[0].name}`;
+  $("compose").scrollIntoView({ block: "nearest" });
+  $("text").focus();
+});
+
 /** Used by render.js for the button on an attached file. */
 async function saveFile(file) {
   const result = await window.hub.call("saveFile", { id: file.id, name: file.name });

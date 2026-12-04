@@ -19,3 +19,4 @@ label.check input { display: inline; width: auto; margin: 0 .4rem 0 0; }
 #requests li span, #people li span { flex: 1; }
 #join-code { font-size: 1.1rem; letter-spacing: .05em; }
 #board[inert] { opacity: .45; }
+#compose.dropping { outline: 2px dashed #2f6fed; outline-offset: 4px; }
