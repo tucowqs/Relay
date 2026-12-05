@@ -1,6 +1,6 @@
 {
   "name": "relay",
-  "version": "1.8.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,7 +14,7 @@
     "revoke-participant": "node dist/src/cli.js revoke-participant",
     "add-project": "node dist/src/cli.js add-project",
     "app": "tsc && electron .",
-    "exe": "tsc && electron-builder --win --publish never"
+    "exe": "tsc && electron-builder --win --publish never && node build/update-feeds.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

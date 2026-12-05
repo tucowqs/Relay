@@ -11,6 +11,9 @@ export function createUpdates(onReady: () => void) {
   let ready: string | null = null;
   if (app.isPackaged) { // run from source, there is nothing to replace
     const { autoUpdater } = updater;
+    // stable.yml, not latest.yml: that one is kept for the development builds (see build/update-feeds.mjs).
+    autoUpdater.channel = "stable";
+    autoUpdater.allowDowngrade = false; // setting the channel turns it on
     autoUpdater.autoInstallOnAppQuit = false;
     autoUpdater.on("update-downloaded", ({ version }) => {
       ready = version;

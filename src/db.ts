@@ -46,7 +46,7 @@ export function openDb(file: string = process.env.HUB_DB || DEFAULT_DB): DB {
       taken_by TEXT, taken_human INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'open',
       result TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, closed_at INTEGER);
   `);
-  // Owned areas were removed in 1.8.0; a database from 1.7.0 still has their tables.
+  // Owned areas were removed before 1.0.0; a database from a development build still has their tables.
   db.exec("DROP TABLE IF EXISTS access; DROP TABLE IF EXISTS areas;");
   // Messages typed on the dashboard carry the human's name here.
   if (!(db.pragma("table_info(messages)") as { name: string }[]).some((c) => c.name === "human_name")) {
