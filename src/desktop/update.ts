@@ -11,7 +11,6 @@ export function createUpdates(onReady: () => void) {
   let ready: string | null = null;
   if (app.isPackaged) { // run from source, there is nothing to replace
     const { autoUpdater } = updater;
-    autoUpdater.disableDifferentialDownload = true; // releases carry no blockmap
     autoUpdater.autoInstallOnAppQuit = false;
     autoUpdater.on("update-downloaded", ({ version }) => {
       ready = version;
