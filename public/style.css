@@ -48,8 +48,8 @@ h2 + .hint { margin: -.2rem 0 .8rem; }
 .side { background: var(--panel); border-right: 1px solid var(--line); padding: 1.1rem 1rem; display: flex; flex-direction: column; gap: 1.2rem; overflow-y: auto; }
 .brand { display: flex; align-items: center; justify-content: space-between; }
 .logo { font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em; display: inline-flex; align-items: center; gap: .5em; }
-/* The app's icon, the same picture as on the desktop (a small copy of build/icon.png). */
-.logo::before { content: ""; width: 1.5em; height: 1.5em; border-radius: 24%; background: #000 url(icon.png) center / cover; box-shadow: 0 0 0 1px var(--line); }
+/* The icon's shape alone (logo.png is build/icon.png without its black square), filled with the app's two colours. */
+.logo::before { content: ""; width: 1.35em; height: 1.35em; background: linear-gradient(135deg, var(--accent) 35%, var(--green)); -webkit-mask: url(logo.png) center / contain no-repeat; mask: url(logo.png) center / contain no-repeat; }
 #status { font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: .1rem .6rem; }
 .server { display: grid; gap: .5rem; }
 #project { font-weight: 600; }
