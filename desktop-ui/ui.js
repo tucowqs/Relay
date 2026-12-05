@@ -1,6 +1,22 @@
 "use strict";
 // $, el(), render() and tickClaims() come from ../public/render.js, shared with the hub's own web page.
 let filled = false;
+let hosting = false;
+let me = "";
+
+/** Used by render.js: what the host can do to a person in the People list. */
+function personActions(person) {
+  if (!hosting || person.toLowerCase() === me.toLowerCase()) return [];
+  const button = el("button", "quiet", "Remove");
+  button.type = "button";
+  button.onclick = async () => {
+    if (button.textContent === "Remove") return void (button.textContent = "Sure?");
+    await call("revoke", person).catch(() => {});
+    say(`${person} removed.`);
+    refresh();
+  };
+  return [button];
+}
 
 function say(text, isError = false) {
   $("message").textContent = text;
@@ -62,7 +78,10 @@ async function refresh() {
   const entering = inside && $("app").hidden;
   $("setup").hidden = inside;
   $("app").hidden = !inside;
-  $("stop").hidden = $("host-panel").hidden = !s.running;
+  hosting = s.running;
+  me = s.myName;
+  $("stop").hidden = !s.running;
+  $("host-panel").hidden = !s.running || !s.requests.length;
   $("leave").hidden = s.running;
   $("hub-note").textContent = s.running ? s.problem ?? s.codeProblem ?? (s.code ? ifHostLeaves(s) : "Getting a join code...")
     : ifHostLeaves(s);
@@ -70,18 +89,12 @@ async function refresh() {
     await call("decide", { id, approve }).catch(() => {});
     refresh();
   };
-  $("requests").replaceChildren(...(s.requests.length ? s.requests.map((r) => {
+  $("requests").replaceChildren(...s.requests.map((r) => {
     const what = r.kind === "dashboard" ? `${r.username} wants to view the dashboard in a browser (read all messages and send)`
       : r.replaces ? `${r.username} wants to join. This REPLACES the existing "${r.username}".`
       : `${r.username} wants to join`;
     return row(what, ["Approve", decide(r.id, true)], ["Decline", decide(r.id, false)]);
-  }) : [el("li", "meta", "Nobody is waiting")]));
-  $("people").replaceChildren(...(s.people.length ? s.people.map((person) => row(person, ["Remove", async (button) => {
-    if (button.textContent === "Remove") return void (button.textContent = "Click again to remove");
-    await call("revoke", person);
-    say(`${person} removed.`);
-    refresh();
-  }])) : [el("li", "meta", "Nobody else yet. Give friends your join code.")]));
+  }));
   if (entering) watch();
 }
 
@@ -231,4 +244,5 @@ on("leave", () => call("leave"));
 $("guard").onchange = () => call("setGuard", $("guard").checked).catch(() => {}).finally(refresh);
 window.hub.onChange(refresh);
 window.hub.onNotice((text) => say(text));
+$("message").onclick = () => say("");
 refresh();

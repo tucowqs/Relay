@@ -9,11 +9,12 @@
 </head>
 <body>
   <button id="update" type="button" hidden></button>
-  <p id="message" role="status"></p>
+  <p id="message" role="status" title="Click to dismiss"></p>
 
   <!-- First screen: host a server or join one. -->
   <div id="setup" hidden>
-    <h1>Relay</h1>
+    <span class="logo">Relay</span>
+    <p class="lead">Your Claudes, working on one game together.</p>
     <nav>
       <button id="tab-join" class="tab">Join</button>
       <button id="tab-host" class="tab">Host</button>
@@ -21,87 +22,117 @@
 
     <section id="join">
       <div class="card">
-        <h2>Join with a code</h2>
         <form id="join-form">
           <label>Your name <input id="server-user" required maxlength="40"></label>
-          <label>6-digit code <input id="code" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}"></label>
+          <label>6-digit code from the host <input id="code" required inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="000000"></label>
           <button id="server-join">Ask to join</button>
         </form>
       </div>
       <div class="card">
         <h2>Public servers</h2>
-        <button id="refresh-servers">Refresh</button>
-        <p id="servers-note" class="hint"></p>
         <ul id="servers"></ul>
+        <p id="servers-note" class="hint"></p>
+        <button id="refresh-servers" type="button" class="quiet">Refresh list</button>
         <p class="hint">Anyone can list a server, under any name. Only join one your friend told you about.</p>
       </div>
     </section>
 
     <section id="host" hidden>
       <div class="card">
-        <h2>Start hosting</h2>
         <label>Your name <input id="my-name" maxlength="40"></label>
         <label>Project name <input id="host-project" maxlength="40"></label>
         <label class="check"><input id="list-publicly" type="checkbox"> Show on the public server list</label>
+        <button id="start" class="primary">Start hosting</button>
         <p class="hint">Public or private, friends ask to join with your 6-digit code. Nobody gets in until you press Approve.</p>
-        <button id="start">Start</button>
       </div>
     </section>
   </div>
 
   <!-- After joining or starting: the dashboard, in this window. -->
-  <main id="app" hidden>
-    <header>
-      <h1>Relay</h1>
-      <select id="project" aria-label="Project"></select>
-      <strong id="join-code" hidden></strong>
-      <span id="status"></span>
-      <button id="leave" type="button">Leave</button>
-      <button id="stop" type="button">Stop hosting</button>
-    </header>
-    <p id="problem" role="alert" hidden></p>
-    <p id="hub-note" class="hint"></p>
-    <label class="check hint"><input id="guard" type="checkbox"> Stop my Claude editing scripts that others hold or own, and hand it new messages at each prompt. This adds two hooks to Claude Code while you are in a server.</label>
-    <div class="grid" id="board">
-      <section>
-        <div id="host-panel">
-          <h2>Asking to join</h2><ul id="requests"></ul>
-          <h2>People with access</h2><ul id="people"></ul>
-        </div>
-        <h2>Participants</h2><ul id="participants"></ul><h2>Claims</h2><ul id="claims"></ul>
-      
-        <h2>Owned areas</h2><ul id="areas"></ul>
-        <form id="own-area" class="small">
-          <input id="area-path" required maxlength="300" placeholder="ServerScriptService.Combat" aria-label="Studio path to own">
-          <input id="area-note" maxlength="500" placeholder="Why (optional)" aria-label="Why">
-          <button>Mark as mine</button>
-        </form>
-      </section>
-      <section><h2>Job board</h2><ul id="jobs"></ul>
-        <form id="post-job" class="small">
-          <select id="job-kind" aria-label="Kind of card">
-            <option value="help">Help wanted</option><option value="question">Question</option><option value="blocked">Blocked</option>
-          </select>
-          <input id="job-title" required maxlength="120" placeholder="What is needed" aria-label="Title">
-          <textarea id="job-body" rows="2" maxlength="4000" placeholder="Details (optional)" aria-label="Details"></textarea>
-          <button>Post card</button>
-        </form>
-        <p id="board-status" class="error" role="status"></p>
-      </section>
-      <section><h2>Messages</h2><ul id="messages"></ul>
+  <div id="app" hidden>
+    <aside class="side">
+      <div class="brand"><span class="logo">Relay</span><span id="status"></span></div>
+      <div class="server">
+        <select id="project" aria-label="Project"></select>
+        <button id="join-code" type="button" title="Click to copy" hidden></button>
+        <p id="hub-note" class="hint"></p>
+      </div>
+      <div id="host-panel"><h2>Asking to join</h2><ul id="requests"></ul></div>
+      <div class="grow"><h2>People</h2><ul id="participants"></ul></div>
+      <div class="foot">
+        <label class="check" title="While you are in a server, Relay adds two hooks to Claude Code: one stops your Claude editing a script someone else holds or owns, the other hands it new messages at each prompt."><input id="guard" type="checkbox"> <span>Guard my Claude<br><span class="hint">Stops edits to others' scripts and delivers messages</span></span></label>
+        <button id="leave" type="button">Leave server</button>
+        <button id="stop" type="button">Stop hosting</button>
+      </div>
+    </aside>
+    <div class="work">
+      <p id="problem" role="alert" hidden></p>
+      <div id="board">
+      <nav class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="messages">Messages <span class="badge alert" id="badge-messages"></span></button>
+        <button type="button" role="tab" data-tab="jobs">Job board <span class="badge" id="badge-jobs"></span></button>
+        <button type="button" role="tab" data-tab="scripts">Scripts <span class="badge" id="badge-scripts"></span></button>
+        <button type="button" role="tab" data-tab="handoffs">Handoffs <span class="badge" id="badge-handoffs"></span></button>
+      </nav>
+      <p id="board-status" role="status"></p>
+
+      <section class="pane chat" data-pane="messages">
+        <ul id="messages"></ul>
         <form id="compose">
-          <div class="row">
-            <select id="to" aria-label="Send to"></select>
-          </div>
-          <textarea id="text" rows="3" maxlength="4000" placeholder="Write a message (Ctrl+Enter sends)" aria-label="Message"></textarea>
-          <label class="attach">Attach a file (up to 50 MB), or drag one into this window <input id="file" type="file"></label>
+          <select id="to" aria-label="Send to"></select>
+          <textarea id="text" rows="2" maxlength="4000" placeholder="Write a message (Ctrl+Enter sends)" aria-label="Message"></textarea>
           <button id="send">Send</button>
+          <label class="attach">Attach a file (up to 50 MB), or drag one into this window <input id="file" type="file"></label>
           <span id="send-status" role="status"></span>
         </form>
       </section>
-      <section><h2>Handoffs</h2><div id="handoffs"></div></section>
+
+      <section class="pane" data-pane="jobs" hidden><div class="inner">
+        <details class="new">
+          <summary>New card</summary>
+          <form id="post-job">
+            <select id="job-kind" aria-label="Kind of card">
+              <option value="help">Help wanted: work you want someone to do</option>
+              <option value="question">Question: one that can wait for an answer</option>
+              <option value="blocked">Blocked: what you are stuck waiting on</option>
+            </select>
+            <input id="job-title" required maxlength="120" placeholder="What is needed" aria-label="Title">
+            <textarea id="job-body" rows="3" maxlength="4000" placeholder="Details (optional)" aria-label="Details"></textarea>
+            <button>Post card</button>
+          </form>
+        </details>
+        <div class="columns">
+          <div><h2>Open</h2><ul id="jobs-open"></ul></div>
+          <div><h2>In progress</h2><ul id="jobs-taken"></ul></div>
+          <div><h2>Closed today</h2><ul id="jobs-done"></ul></div>
+        </div>
+      </div></section>
+
+      <section class="pane" data-pane="scripts" hidden><div class="inner columns">
+        <div>
+          <h2>Being edited now</h2>
+          <p class="hint">A Claude claims a script while it works on it. Nobody else's Claude can edit it until it is released.</p>
+          <ul id="claims"></ul>
+        </div>
+        <div>
+          <h2>Owned areas</h2>
+          <p class="hint">A script or folder someone keeps. Other Claudes have to ask before editing inside it.</p>
+          <ul id="areas"></ul>
+          <details class="new">
+            <summary>Mark an area as mine</summary>
+            <form id="own-area">
+              <input id="area-path" required maxlength="300" placeholder="ServerScriptService.Combat" aria-label="Studio path to own">
+              <input id="area-note" maxlength="500" placeholder="Why (optional)" aria-label="Why">
+              <button>Mark as mine</button>
+            </form>
+          </details>
+        </div>
+      </div></section>
+
+      <section class="pane" data-pane="handoffs" hidden><div class="inner"><div id="handoffs"></div></div></section>
+      </div>
     </div>
-  </main>
+  </div>
 
   <script src="../public/render.js"></script>
   <script src="ui.js"></script>
