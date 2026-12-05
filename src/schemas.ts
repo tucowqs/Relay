@@ -26,7 +26,7 @@ export const messageBody = z.strictObject({
   project,
   to: name.nullish(), // omitted, null or "all" = everyone
   body: text(100_000).min(1),
-  kind: z.enum(["note", "question", "answer"]).default("note"), // a "request" is only ever sent by the hub itself
+  kind: z.enum(["note", "question", "answer"]).default("note"),
   file_id: fileId.optional(),
 });
 export const humanMessageBody = z.strictObject({
@@ -43,10 +43,7 @@ export const handoffBody = z.strictObject({
   verify_in_studio: text(5_000),
 });
 
-export const areaBody = z.strictObject({ project, path: studioPath, note: text(500).default("") });
-export const accessBody = z.strictObject({ project, path: studioPath, reason: z.string().trim().min(1).max(1_000) });
 const id = z.number().int().positive();
-export const decideBody = z.strictObject({ project, id, approve: z.boolean() });
 export const jobBody = z.strictObject({
   project,
   kind: z.enum(["help", "question", "blocked"]),

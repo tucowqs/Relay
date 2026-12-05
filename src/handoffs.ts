@@ -33,3 +33,15 @@ export function handoffsAfter(db: DB, me: Participant, projectId: number, after:
 
 export const lastHandoffId = (db: DB, projectId: number) =>
   (db.prepare("SELECT COALESCE(MAX(id), 0) id FROM handoffs WHERE project_id = ?").get(projectId) as { id: number }).id;
+
+/**
+ * The newest handoff by someone else that lists this script as changed, so a Claude about to edit it knows its own
+ * copy of the source may be stale and reads the script again first.
+ */
+export function lastChange(db: DB, me: Participant | null, projectId: number, path: string, now: number) {
+  const row = db.prepare(
+    `${SELECT} WHERE h.project_id = @project AND h.participant_id != @me
+       AND EXISTS (SELECT 1 FROM json_each(h.changed_paths) WHERE value = @path) ORDER BY h.id DESC LIMIT 1`,
+  ).get({ project: projectId, me: me?.id ?? 0, path }) as Row | undefined;
+  return row ? { by: row.by, summary: row.summary, seconds_ago: Math.floor((now - row.created_at) / 1000) } : null;
+}

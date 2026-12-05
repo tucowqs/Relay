@@ -52,6 +52,32 @@ function avatar(name, bot = false, active = false) {
 
 const sizeText = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
+const PICTURE = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+const MAX_PICTURE_BYTES = 15 * 1024 * 1024;
+const pictures = new Map(); // file id -> promise of an object URL, so a redraw does not fetch a picture again
+
+/**
+ * An attached picture, shown in the message. The page supplies loadPicture(file), which resolves to the file's bytes.
+ * The bytes come from another person, so they are only ever given to an <img>, under the type its name says.
+ */
+function picture(file) {
+  const type = PICTURE[file.name.split(".").pop().toLowerCase()];
+  if (!type || file.size > MAX_PICTURE_BYTES) return null;
+  if (!pictures.has(file.id)) {
+    pictures.set(file.id, loadPicture(file).then((bytes) => URL.createObjectURL(new Blob([bytes], { type }))));
+    pictures.get(file.id).catch(() => pictures.delete(file.id)); // try again at the next redraw
+  }
+  const img = el("img", "picture");
+  img.alt = file.name;
+  img.hidden = true;
+  img.onclick = () => img.classList.toggle("full");
+  pictures.get(file.id).then((url) => {
+    img.src = url;
+    img.hidden = false;
+  }, () => {});
+  return img;
+}
+
 /** A message's attached file: a download link in a browser; in the app, a button (ui.js defines saveFile). */
 function attachment(file) {
   const label = `📎 ${file.name} (${sizeText(file.size)})`;
@@ -80,7 +106,7 @@ function action(label, work, className = "") {
 }
 
 /**
- * Changes the board or an area as the person signed in. The page supplies boardAct(what, body), which resolves to an
+ * Changes the board as the person signed in. The page supplies boardAct(what, body), which resolves to an
  * error text or null: the web page posts to the hub, the app goes through its main process.
  */
 async function change(what, body) {
@@ -139,7 +165,7 @@ function renderMessages(state) {
     if (m.to) head.append(el("span", "to", `to ${m.to}`));
     head.append(el("span", "meta", when(m.created_at)));
     bubble.append(head, el("div", "body", m.body));
-    if (m.file) bubble.append(attachment(m.file));
+    if (m.file) bubble.append(...[picture(m.file), attachment(m.file)].filter(Boolean));
     li.append(avatar(bare(m.from), !isHuman(m.from)), bubble);
     return li;
   }, "No messages yet. Say something to the team, or to one person's Claude.");
@@ -192,37 +218,7 @@ function renderScripts(state) {
     return li;
   }, "No script is being edited.");
 
-  const mine = (owner) => same(owner, state.you) || same(state.host, state.you);
-  const rows = [...state.access.map((x) => ({ x })), ...state.areas.map((a) => ({ a }))];
-  listOnce("areas", [state.areas, state.access, state.you, state.host], rows, ({ a, x }) => {
-    const li = el("li", `card-item${x?.status === "pending" ? " asking" : ""}`);
-    if (x) {
-      li.append(el("span", "tag", x.status === "pending" ? "Asking to edit" : "Approved"), el("div", "path", x.path));
-      li.append(el("div", "meta", x.status === "pending" ? `${x.by}'s Claude asks ${x.owner}` : `${x.by}'s Claude, approved by ${x.owner}`));
-      li.append(el("div", "body", x.reason));
-      if (x.status === "pending" && mine(x.owner)) {
-        const buttons = el("div", "row");
-        buttons.append(action("Approve", () => change("access/decide", { id: x.id, approve: true }), "primary"),
-          action("Decline", () => change("access/decide", { id: x.id, approve: false })));
-        li.append(buttons);
-      }
-      return li;
-    }
-    li.append(el("div", "path", a.path), el("div", "", `Owned by ${a.owner}`));
-    if (a.note) li.append(el("div", "body meta", a.note));
-    if (mine(a.owner)) {
-      const buttons = el("div", "row");
-      buttons.append(action("Remove", (button) => {
-        if (button.textContent === "Remove") return void (button.textContent = "Click again to remove");
-        return change("area/remove", { path: a.path });
-      }));
-      li.append(buttons);
-    }
-    return li;
-  }, "Nobody owns an area.");
-  const asking = state.access.filter((x) => x.status === "pending" && mine(x.owner)).length;
-  $("badge-scripts").textContent = asking ? String(asking) : state.claims.length ? String(state.claims.length) : "";
-  $("badge-scripts").classList.toggle("alert", asking > 0);
+  $("badge-scripts").textContent = state.claims.length ? String(state.claims.length) : "";
 }
 
 function renderHandoffs(state) {
@@ -246,7 +242,7 @@ function renderHandoffs(state) {
 
 function render(state) {
   // A host on an older version sends none of these.
-  state = { areas: [], access: [], jobs: [], host: null, ...state };
+  state = { jobs: [], host: null, ...state };
   $("text").placeholder = `Message as ${state.you} (Ctrl+Enter sends)`;
   $("join-code").hidden = !state.join_code;
   if (state.join_code && $("join-code").dataset.code !== state.join_code) {
@@ -273,7 +269,7 @@ function render(state) {
   renderHandoffs(state);
 }
 
-/** Tabs, the join code button and the two small forms. `afterChange` runs once a form's change is made. */
+/** Tabs, the join code button and the new-card form. `afterChange` runs once a form's change is made. */
 function setUpBoard(afterChange) {
   for (const button of document.querySelectorAll(".tabs button")) button.onclick = () => showTab(button.dataset.tab);
   showTab(tab);
@@ -294,5 +290,4 @@ function setUpBoard(afterChange) {
     };
   };
   form("post-job", () => change("job", { kind: $("job-kind").value, title: $("job-title").value, body: $("job-body").value }), ["job-title", "job-body"]);
-  form("own-area", () => change("area", { path: $("area-path").value, note: $("area-note").value }), ["area-path", "area-note"]);
 }

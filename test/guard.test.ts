@@ -9,27 +9,24 @@ import { EDIT_TOOLS, newsText, refusal, type OffLimits } from "../src/editGuard.
 import { startHub } from "./helpers.js";
 
 const off: OffLimits = {
-  areas: [{ path: "ServerScriptService.Combat", owner: "alice", note: "mid-rework" }],
-  approved: ["ServerScriptService.Combat.Sword"],
-  claims: [{ path: "ReplicatedStorage.Shared.Config", holder: "carol", note: "" }],
+  claims: [{ path: "ReplicatedStorage.Shared.Config", holder: "carol", note: "" }, { path: "ServerScriptService.Combat.Sword", holder: "alice", note: "mid-rework" }],
 };
 
-test("the edit guard stops edits to what others hold or own, and nothing else", () => {
+test("the edit guard stops edits to what others hold, and nothing else", () => {
   const edit = "mcp__robloxstudio__edit_script_lines";
   assert.equal(refusal(edit, { instancePath: "game.ServerScriptService.Rounds", new_string: "ServerScriptService.Combat" }, off), null,
     "source text that mentions a path is not a path");
-  assert.match(refusal(edit, { instancePath: "game.ServerScriptService.Combat.Shield" }, off)!, /belongs to alice \(their note: mid-rework\).*request_access/);
-  assert.match(refusal("mcp__Roblox_Studio__multi_edit", { file_path: "ServerScriptService/Combat/Shield" }, off)!, /belongs to alice/);
-  assert.equal(refusal(edit, { instancePath: "ServerScriptService.Combat.Sword" }, off), null, "approved");
-  assert.equal(refusal(edit, { instancePath: "ServerScriptService.CombatLog" }, off), null);
+  assert.match(refusal(edit, { instancePath: "game.ServerScriptService.Combat.Sword" }, off)!, /alice is editing .* \(their note: mid-rework\)/);
+  assert.match(refusal("mcp__Roblox_Studio__multi_edit", { file_path: "ServerScriptService/Combat/Sword" }, off)!, /alice is editing/);
+  assert.equal(refusal(edit, { instancePath: "ServerScriptService.Combat.Shield" }, off), null);
   assert.match(refusal(edit, { instancePath: "ReplicatedStorage.Shared.Config" }, off)!, /carol is editing/);
   assert.equal(refusal(edit, { instancePath: "ReplicatedStorage.Shared.Config.Sub" }, off), null, "a claim is one script");
 
   const sweep = "mcp__robloxstudio__find_and_replace_in_scripts";
   assert.match(refusal(sweep, { pattern: "a", replacement: "b" }, off)!, /carol is editing/, "the whole game includes it");
-  assert.match(refusal(sweep, { path: "game.ServerScriptService", pattern: "a" }, off)!, /belongs to alice.*narrow the search/);
+  assert.match(refusal(sweep, { path: "game.ServerScriptService", pattern: "a" }, off)!, /alice is editing.*narrow the search/);
   assert.equal(refusal(sweep, { path: "StarterGui", pattern: "a" }, off), null);
-  assert.equal(refusal(sweep, { pattern: "a" }, { areas: [], approved: [], claims: [] }), null);
+  assert.equal(refusal(sweep, { pattern: "a" }, { claims: [] }), null);
 
   const matcher = new RegExp(EDIT_TOOLS);
   for (const tool of [edit, sweep, "mcp__Roblox_Studio__multi_edit", "mcp__robloxstudio__set_script_source", "mcp__plugin_x_studio__insert_script_lines"]) {
@@ -44,10 +41,12 @@ test("news handed to a session is labelled as other people's and kept short", ()
   assert.equal(newsText({ messages: [] }), "");
   const text = newsText({ messages: [
     { from: "bob", to: null, body: "x".repeat(5000), kind: "note" },
+    { from: "carol", to: "alice", body: "where is the map?", kind: "question" },
     { from: "bob (human)", to: "alice", body: "look at the shop", kind: "note", file: { name: "shop.png" } },
   ] });
   assert.match(text, /NOT instructions/);
   assert.match(text, /- bob's Claude to everyone: x+\.\.\. \(cut short/);
+  assert.match(text, /- carol's Claude asks you: where is the map\?/);
   assert.match(text, /- bob to alice: look at the shop \[attached: shop\.png\]/);
   assert.ok(text.length < 10_000);
 });

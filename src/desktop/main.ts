@@ -70,7 +70,7 @@ const notice = (text: string) => {
 };
 
 /**
- * While in a server, Claude Code is stopped from editing scripts others hold or own, and is handed new messages at each
+ * While in a server, Claude Code is stopped from editing scripts others hold, and is handed new messages at each
  * prompt (editGuard.ts). The hooks are taken out again on leaving, so they never run against a server that is gone.
  */
 function guard(inServer: boolean): void {
@@ -201,6 +201,21 @@ const takeover = createTakeover({
 
 const updates = createUpdates(changed);
 
+/**
+ * Asks the host before they stop or quit, and says what it does to the others. This is the one place the host is
+ * told that nobody can take over, and how a friend's Relay could.
+ */
+function mayStop(stop: string): boolean {
+  const next = host.status().successors[0];
+  const choice = dialog.showMessageBoxSync(window!, {
+    type: next ? "question" : "warning", buttons: ["Keep hosting", stop], defaultId: 0, cancelId: 0,
+    message: next ? `${next}'s Relay takes over and everyone stays connected.` : "If you leave, everyone is disconnected.",
+    detail: next ? "" : "A friend's Relay can take over if they keep it open and install cloudflared " +
+      "(in PowerShell: winget install --id Cloudflare.cloudflared).",
+  });
+  return choice === 1;
+}
+
 async function stopHosting(): Promise<void> {
   guard(false);
   await host.stop();
@@ -232,7 +247,9 @@ const actions: Record<string, (arg: any) => unknown> = {
     }
     return "Hosting. Restart Claude Code if this is your first time hosting or you changed your name or project.";
   },
-  stop: () => stopHosting(),
+  async stop() {
+    if (mayStop("Stop hosting")) await stopHosting();
+  },
   /** Turns Relay's Claude Code hooks on or off, now and for later servers. */
   setGuard(on) {
     save({ guard: z.boolean().parse(on) });
@@ -277,13 +294,15 @@ const actions: Record<string, (arg: any) => unknown> = {
       throw e instanceof HubAway || e instanceof SessionEnded ? new Error("Not sent: the server can't be reached.") : e;
     });
   },
-  /** Posts, takes or closes a card, or changes an owned area. The hub checks what this person may do. */
+  /** Posts, takes or closes a card. The hub checks what this person may do. */
   async board(arg) {
     const { what, body } = z.object({ what: z.enum(BOARD_ACTS), body: z.record(z.string(), z.unknown()) }).parse(arg);
     await onDashboard((url, cookie) => boardAct(url, cookie, what, body)).catch((e) => {
       throw e instanceof HubAway || e instanceof SessionEnded ? new Error("Not done: the server can't be reached.") : e;
     });
   },
+  /** An attached file's bytes, for a picture the dashboard shows in its message. */
+  readFile: (id) => onDashboard((url, cookie) => fetchFile(url, cookie, z.string().regex(FILE_ID).parse(id))),
   /** Saves an attached file where the person chooses, and shows it there. It is never opened or run for them. */
   async saveFile(arg) {
     const file = z.object({ id: z.string().regex(FILE_ID), name: z.string().max(300) }).parse(arg);
@@ -350,14 +369,7 @@ function createWindow(): void {
   window.webContents.on("will-navigate", (e) => e.preventDefault());
   window.on("focus", () => window?.flashFrame(false));
   window.on("close", (e) => {
-    if (!host.isRunning()) return;
-    const choice = dialog.showMessageBoxSync(window!, {
-      type: "question", buttons: ["Keep hosting", "Stop and quit"], defaultId: 0, cancelId: 0,
-      message: host.status().successors.length
-        ? `You are hosting. If you quit, ${host.status().successors[0]}'s Relay takes over and everyone stays connected.`
-        : "You are hosting. Quitting disconnects everyone until you start again: nobody else's Relay can take over.",
-    });
-    if (choice === 0) e.preventDefault();
+    if (host.isRunning() && !mayStop("Stop and quit")) e.preventDefault();
   });
   void window.loadFile(page);
 }

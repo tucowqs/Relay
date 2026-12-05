@@ -55,8 +55,8 @@ export const readDashboard = async (url: string, session: string) => json(await 
 export const sendMessage = async (url: string, session: string, message: { to?: string | null; body: string; file_id?: string }) =>
   json(await call(`${url}/api/human-message`, { Cookie: session }, message));
 
-/** What a person can change on the job board and on owned areas, under their own name. */
-export const BOARD_ACTS = ["job", "job/take", "job/close", "area", "area/remove", "access/decide"] as const;
+/** What a person can change on the job board, under their own name. */
+export const BOARD_ACTS = ["job", "job/take", "job/close"] as const;
 export const boardAct = async (url: string, session: string, what: (typeof BOARD_ACTS)[number], body: object) =>
   json(await call(`${url}/api/human-${what}`, { Cookie: session }, body));
 

@@ -5,10 +5,10 @@ import { logEvent } from "./events.js";
 import { findByName, type Participant } from "./participants.js";
 
 /**
- * A "question", "answer" or "request" starts a turn in other people's open sessions; a "note" waits in the inbox.
- * A "request" asks the owner of an area for leave to edit inside it.
+ * A "question" or "answer" starts a turn in other people's open sessions; a "note" waits in the inbox. A question
+ * with a recipient wakes only that person's Claude.
  */
-export type MessageKind = "note" | "question" | "answer" | "request";
+export type MessageKind = "note" | "question" | "answer";
 export interface Attached { id: string; name: string; size: number }
 export interface Message { id: number; from: string; to: string | null; body: string; kind: MessageKind; created_at: number; file?: Attached }
 
@@ -27,7 +27,6 @@ const toMessage = ({ file_id, file_name, file_size, ...m }: Row): Message =>
 export function postMessage(db: DB, me: Participant, projectId: number, to: string | null | undefined, body: string, now: number,
   kind: MessageKind = "note", fileId?: string) {
   const target = to && to.toLowerCase() !== "all" ? findByName(db, to) : null;
-  if (kind === "request" && !target) throw new HubError(400, "A request goes to one person");
   if (kind === "answer" && !target) throw new HubError(400, "An answer goes to the person who asked: set \"to\"");
   if (kind !== "note") {
     const { n } = db.prepare("SELECT COUNT(*) n FROM messages WHERE from_id = ? AND kind != 'note' AND created_at > ?")
@@ -88,7 +87,7 @@ export const sameActor = (by: Actor, name: string, human: boolean) =>
   "human" in by === human && actorName(by).toLowerCase() === name.toLowerCase();
 
 /**
- * Tells one participant's Claude what the hub did with their card or request. A recipient who has left is not told,
+ * Tells one participant's Claude what happened to their card. A recipient who has left is not told,
  * and one who has used up their wake-ups gets it in the inbox instead.
  */
 export function tell(db: DB, by: Actor, projectId: number, to: string, body: string, now: number, kind: MessageKind): void {

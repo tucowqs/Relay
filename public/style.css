@@ -135,3 +135,5 @@ details.new form button { justify-self: start; }
   #compose .attach, #send-status { grid-column: 1; }
 }
 #project:empty { display: none; }
+.picture { display: block; max-width: min(100%, 480px); max-height: 360px; margin-top: .4rem; border: 1px solid var(--line); border-radius: 8px; cursor: zoom-in; }
+.picture.full { max-width: 100%; max-height: none; cursor: zoom-out; }

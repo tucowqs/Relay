@@ -164,7 +164,14 @@ $("text").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.ctrlKey && !$("send").disabled) $("compose").requestSubmit();
 });
 
-/** Used by render.js for the job board and owned areas. */
+/** Used by render.js to show an attached picture. */
+async function loadPicture(file) {
+  const res = await fetch(`/api/file/${encodeURIComponent(file.id)}?project=${encodeURIComponent($("project").value)}`);
+  if (!res.ok) throw new Error("No picture");
+  return res.arrayBuffer();
+}
+
+/** Used by render.js for the job board. */
 async function boardAct(what, body) {
   try {
     const res = await fetch(`/api/human-${what}`, {

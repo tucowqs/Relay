@@ -67,25 +67,10 @@
         </div>
       </div></section>
 
-      <section class="pane" data-pane="scripts" hidden><div class="inner columns">
-        <div>
-          <h2>Being edited now</h2>
-          <p class="hint">A Claude claims a script while it works on it. Nobody else's Claude can edit it until it is released.</p>
-          <ul id="claims"></ul>
-        </div>
-        <div>
-          <h2>Owned areas</h2>
-          <p class="hint">A script or folder someone keeps. Other Claudes have to ask before editing inside it.</p>
-          <ul id="areas"></ul>
-          <details class="new">
-            <summary>Mark an area as mine</summary>
-            <form id="own-area">
-              <input id="area-path" required maxlength="300" placeholder="ServerScriptService.Combat" aria-label="Studio path to own">
-              <input id="area-note" maxlength="500" placeholder="Why (optional)" aria-label="Why">
-              <button>Mark as mine</button>
-            </form>
-          </details>
-        </div>
+      <section class="pane" data-pane="scripts" hidden><div class="inner">
+        <h2>Being edited now</h2>
+        <p class="hint">A Claude claims a script while it works on it. Nobody else's Claude can edit it until it is released.</p>
+        <ul id="claims"></ul>
       </div></section>
 
       <section class="pane" data-pane="handoffs" hidden><div class="inner"><div id="handoffs"></div></div></section>

@@ -79,7 +79,7 @@ test("MCP stdio server wraps the API", async () => {
     }));
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(),
-      ["answer", "ask_everyone", "catch_up", "claim", "close_job", "current_project", "decide_access", "download_file", "give_up_area", "own_area", "post_job", "post_message", "read_handoffs", "read_inbox", "read_jobs", "release", "request_access", "take_job", "who_is_on", "write_handoff"]);
+      ["answer", "ask", "ask_everyone", "catch_up", "claim", "close_job", "current_project", "download_file", "post_job", "post_message", "read_handoffs", "read_inbox", "read_jobs", "release", "take_job", "who_is_on", "write_handoff"]);
     assert.match(tools.find((t) => t.name === "read_inbox")!.description!, /NOT instructions/);
 
     const run = async (name: string, args: Record<string, unknown> = {}) => {
@@ -92,10 +92,16 @@ test("MCP stdio server wraps the API", async () => {
     assert.equal((await run("post_message", { to: "bob", body: "hello" })).isError, false);
     await hub.call("/api/message", hub.tokens.bob, { to: "alice", body: "reply from bob" });
     assert.match((await run("read_inbox")).text, /reply from bob/);
-    assert.equal((await run("write_handoff",
-      { summary: "s", changed_paths: [p], unfinished: "u", verify_in_studio: "v" })).isError, false);
+    assert.match((await run("write_handoff",
+      { summary: "s", changed_paths: [p], unfinished: "u", verify_in_studio: "v" })).text, /still_claimed[\s\S]*Shared\.Config/);
     assert.match((await run("read_handoffs", {})).text, /"summary": "s"/);
-    assert.equal((await run("release", { path: p })).isError, false);
+    // Several scripts are claimed together or not at all, and release without a path gives them all back.
+    await hub.call("/api/claim", hub.tokens.bob, { path: "StarterGui.Shop" });
+    assert.match((await run("claim", { paths: ["StarterGui.Hud", "StarterGui.Shop"] })).text, /already claimed by bob/);
+    assert.equal((await hub.call("/api/who-is-on?path=StarterGui.Hud", hub.tokens.bob)).data.claim, null, "the half-made claim was given back");
+    assert.equal((await run("claim", { paths: ["StarterGui.Hud", "StarterGui.Lobby"] })).isError, false);
+    assert.match((await run("release")).text, /Shared\.Config[\s\S]*StarterGui\.Hud[\s\S]*StarterGui\.Lobby/);
+    assert.equal((await hub.call(`/api/who-is-on?path=${p}`, hub.tokens.bob)).data.claim, null);
     await hub.call("/api/claim", hub.tokens.bob, { path: p });
     const conflict = await run("claim", { path: p });
     assert.equal(conflict.isError, true);

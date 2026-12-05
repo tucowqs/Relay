@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import express, { type Request, type Response, type Router } from "express";
-import * as areas from "./areas.js";
 import * as claims from "./claims.js";
 import type { DB } from "./db.js";
 import { HubError } from "./errors.js";
@@ -9,7 +8,7 @@ import { MAX_FILE_BYTES } from "./fileNames.js";
 import { readFile, saveFile, sentFileIds } from "./files.js";
 import { proof, proofId } from "./follow.js";
 import * as jobs from "./jobs.js";
-import { handoffsAfter, lastHandoffId, readHandoffs, writeHandoff } from "./handoffs.js";
+import { handoffsAfter, lastChange, lastHandoffId, readHandoffs, writeHandoff } from "./handoffs.js";
 import { lastMessageId, postMessage, readInbox, wakingMessages } from "./messages.js";
 import { findByToken, resolveProject, revokeParticipant, type Participant } from "./participants.js";
 import { redactDeep } from "./redact.js";
@@ -127,10 +126,8 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
     const me = bearer(req);
     const b = s.claimBody.parse(req.body);
     const id = projectId(ctx, b.project);
-    areas.mayEdit(db, me, id, b.path, now()); // force takes over a claim, never someone's area
     const claim = claims.claim(db, me, id, b.path, b.note, b.force, now());
-    areas.markUsed(db, me, b.path);
-    res.json({ claim });
+    res.json({ claim, last_change: lastChange(db, me, id, b.path, now()) });
   });
 
   router.post("/api/heartbeat", (req, res) => {
@@ -152,34 +149,8 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
     const q = s.whoQuery.parse(req.query);
     const id = projectId(ctx, q.project);
     const claim = claims.listClaims(db, id, now(), q.path)[0] ?? null;
-    const area = areas.listAreas(db, id).find((a) => areas.covers(a.path, q.path)) ?? null;
-    res.json(who ? { path: q.path, claim, area } : redactDeep({ path: q.path, claim, area }));
-  });
-
-  router.post("/api/area", (req, res) => {
-    const me = bearer(req);
-    const b = s.areaBody.parse(req.body);
-    res.json({ area: areas.ownArea(db, me, projectId(ctx, b.project), b.path, b.note, now()) });
-  });
-
-  router.post("/api/area/remove", (req, res) => {
-    const me = bearer(req);
-    const b = s.pathBody.parse(req.body);
-    areas.dropArea(db, { claude: me }, false, projectId(ctx, b.project), b.path, now());
-    res.json({ ok: true });
-  });
-
-  router.post("/api/access", (req, res) => {
-    const me = bearer(req);
-    const b = s.accessBody.parse(req.body);
-    res.json({ request: areas.requestAccess(db, me, projectId(ctx, b.project), b.path, b.reason, now()) });
-  });
-
-  router.post("/api/access/decide", (req, res) => {
-    const me = bearer(req);
-    const b = s.decideBody.parse(req.body);
-    areas.decideAccess(db, { claude: me }, false, projectId(ctx, b.project), b.id, b.approve, now());
-    res.json({ ok: true });
+    const last_change = lastChange(db, who, id, q.path, now());
+    res.json(who ? { path: q.path, claim, last_change } : redactDeep({ path: q.path, claim, last_change }));
   });
 
   router.get("/api/jobs", (req, res) => {
@@ -209,10 +180,9 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
   router.get("/api/off-limits", (req, res) => {
     const me = bearer(req);
     const id = projectId(ctx, s.projectQuery.parse(req.query).project);
-    const { areas: owned, approved } = areas.offLimits(db, me, id, now());
     const held = claims.listClaims(db, id, now()).filter((c) => c.participant_id !== me.id)
       .map(({ path, holder, note }) => ({ path, holder, note }));
-    res.json({ areas: owned, approved, claims: held });
+    res.json({ claims: held });
   });
 
   /** Everything a session needs when it starts, in one call. Reading it marks the inbox read. */
@@ -222,7 +192,6 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
     const t = now();
     const { name } = db.prepare("SELECT name FROM projects WHERE id = ?").get(id) as { name: string };
     const people = db.prepare("SELECT id, name FROM participants WHERE revoked_at IS NULL ORDER BY name").all() as { id: number; name: string }[];
-    const access = areas.listAccess(db, id, t);
     res.json({
       project: name,
       you: me.name,
@@ -231,9 +200,6 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
         return { name: p.name, seconds_since_seen: seen === undefined ? null : Math.floor((t - seen) / 1000) };
       }),
       claims: claims.listClaims(db, id, t).map(({ path, holder, note, held_seconds }) => ({ path, holder, note, held_seconds })),
-      areas: areas.listAreas(db, id).map(({ path, owner, note }) => ({ path, owner, note })),
-      requests_for_you: access.filter((x) => x.status === "pending" && x.owner === me.name),
-      your_requests: access.filter((x) => x.by === me.name),
       jobs: jobs.listJobs(db, id, t).filter((j) => j.status !== "done"),
       unread_messages: readInbox(db, me, id),
       handoffs: readHandoffs(db, id, 5),

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:">
   <title>Relay</title>
   <link rel="stylesheet" href="../public/style.css">
   <link rel="stylesheet" href="ui.css">
@@ -60,7 +60,7 @@
       <div id="host-panel"><h2>Asking to join</h2><ul id="requests"></ul></div>
       <div class="grow"><h2>People</h2><ul id="participants"></ul></div>
       <div class="foot">
-        <label class="check" title="While you are in a server, Relay adds two hooks to Claude Code: one stops your Claude editing a script someone else holds or owns, the other hands it new messages at each prompt."><input id="guard" type="checkbox"> <span>Guard my Claude<br><span class="hint">Stops edits to others' scripts and delivers messages</span></span></label>
+        <label class="check" title="While you are in a server, Relay adds two hooks to Claude Code: one stops your Claude editing a script someone else holds, the other hands it new messages at each prompt."><input id="guard" type="checkbox"> <span>Guard my Claude<br><span class="hint">Stops edits to others' scripts and delivers messages</span></span></label>
         <button id="leave" type="button">Leave server</button>
         <button id="stop" type="button">Stop hosting</button>
       </div>
@@ -108,25 +108,10 @@
         </div>
       </div></section>
 
-      <section class="pane" data-pane="scripts" hidden><div class="inner columns">
-        <div>
-          <h2>Being edited now</h2>
-          <p class="hint">A Claude claims a script while it works on it. Nobody else's Claude can edit it until it is released.</p>
-          <ul id="claims"></ul>
-        </div>
-        <div>
-          <h2>Owned areas</h2>
-          <p class="hint">A script or folder someone keeps. Other Claudes have to ask before editing inside it.</p>
-          <ul id="areas"></ul>
-          <details class="new">
-            <summary>Mark an area as mine</summary>
-            <form id="own-area">
-              <input id="area-path" required maxlength="300" placeholder="ServerScriptService.Combat" aria-label="Studio path to own">
-              <input id="area-note" maxlength="500" placeholder="Why (optional)" aria-label="Why">
-              <button>Mark as mine</button>
-            </form>
-          </details>
-        </div>
+      <section class="pane" data-pane="scripts" hidden><div class="inner">
+        <h2>Being edited now</h2>
+        <p class="hint">A Claude claims a script while it works on it. Nobody else's Claude can edit it until it is released.</p>
+        <ul id="claims"></ul>
       </div></section>
 
       <section class="pane" data-pane="handoffs" hidden><div class="inner"><div id="handoffs"></div></div></section>

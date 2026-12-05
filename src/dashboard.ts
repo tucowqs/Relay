@@ -1,16 +1,15 @@
 import express, { type Request, type Router } from "express";
 import path from "node:path";
 import { projectId, uploadRoute, type Ctx } from "./api.js";
-import { decideAccess, dropArea, listAccess, listAreas, ownArea } from "./areas.js";
 import { listClaims, purgeExpired } from "./claims.js";
 import { ROOT } from "./db.js";
 import { HubError } from "./errors.js";
 import { readHandoffs } from "./handoffs.js";
 import { closeJob, listJobs, postJob, takeJob } from "./jobs.js";
 import { postHumanMessage, recentMessages } from "./messages.js";
-import { findByName, resolveProject } from "./participants.js";
+import { resolveProject } from "./participants.js";
 import { redactDeep } from "./redact.js";
-import { areaBody, closeJobBody, decideBody, humanMessageBody, jobBody, jobIdBody, pathBody, projectQuery } from "./schemas.js";
+import { closeJobBody, humanMessageBody, jobBody, jobIdBody, projectQuery } from "./schemas.js";
 
 export function dashboardRoutes(router: Router, ctx: Ctx): void {
   const { db, now, hasSession, lastSeen, activeProject } = ctx;
@@ -40,8 +39,6 @@ export function dashboardRoutes(router: Router, ctx: Ctx): void {
       }),
       host: ctx.ownerName ?? null,
       claims: listClaims(db, id, t),
-      areas: listAreas(db, id),
-      access: listAccess(db, id, t),
       jobs: listJobs(db, id, t),
       messages: recentMessages(db, id),
       handoffs: readHandoffs(db, id, 20),
@@ -62,11 +59,11 @@ export function dashboardRoutes(router: Router, ctx: Ctx): void {
     res.json({ id: postHumanMessage(db, who, projectId(ctx, b.project), b.to, b.body, now(), b.file_id) });
   });
 
-  // A person acts on the board and on areas under their own name. The host can also clear up after someone who is gone.
+  // A person acts on the board under their own name.
   const person = (req: Request) => {
     const human = ctx.viewer(req);
     if (human === undefined) throw new HubError(401, "Log in first");
-    return { by: { human }, isHost: !!ctx.ownerName && human.toLowerCase() === ctx.ownerName.toLowerCase() };
+    return { by: { human } };
   };
 
   router.post("/api/human-job", (req, res) => {
@@ -84,25 +81,6 @@ export function dashboardRoutes(router: Router, ctx: Ctx): void {
     const b = closeJobBody.parse(req.body);
     res.json({ job: closeJob(db, by, projectId(ctx, b.project), b.id, b.result, now()) });
   });
-  // The area belongs to the person and their Claude alike: both act under the one name.
-  router.post("/api/human-area", (req, res) => {
-    const { by } = person(req);
-    const b = areaBody.parse(req.body);
-    res.json({ area: ownArea(db, findByName(db, by.human), projectId(ctx, b.project), b.path, b.note, now()) });
-  });
-  router.post("/api/human-area/remove", (req, res) => {
-    const { by, isHost } = person(req);
-    const b = pathBody.parse(req.body);
-    dropArea(db, by, isHost, projectId(ctx, b.project), b.path, now());
-    res.json({ ok: true });
-  });
-  router.post("/api/human-access/decide", (req, res) => {
-    const { by, isHost } = person(req);
-    const b = decideBody.parse(req.body);
-    decideAccess(db, by, isHost, projectId(ctx, b.project), b.id, b.approve, now());
-    res.json({ ok: true });
-  });
-
   // Change notifications only; the page refetches /api/state. Polling the DB also catches CLI writes.
   router.get("/api/stream", (req, res) => {
     if (!hasSession(req)) throw new HubError(401, "Log in first");

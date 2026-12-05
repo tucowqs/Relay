@@ -18,7 +18,7 @@ export function createApp(opts: { db: DB; ownerKey?: string; now?: () => number;
   const app = express();
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
-    res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
     next();

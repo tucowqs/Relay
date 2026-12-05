@@ -45,19 +45,11 @@ function row(text, ...buttons) {
   return li;
 }
 
-const CLOUDFLARED = "winget install --id Cloudflare.cloudflared";
-
-/** Says who hosts next. A friend's Relay can take over only if it is open and cloudflared is installed there. */
+/** One short line on who hosts next. What happens when nobody can is said when the host stops or quits (main.ts). */
 function ifHostLeaves(s) {
-  if (s.running) {
-    return s.successors.length ? `If you leave, ${s.successors[0]}'s Relay takes over hosting and everyone stays connected.`
-      : `If you leave, everyone is disconnected. A friend's Relay can take over if they keep it open and install cloudflared (in PowerShell: ${CLOUDFLARED}).`;
-  }
+  if (s.running) return s.successors.length ? `If you leave, ${s.successors[0]}'s Relay takes over.` : "";
   const next = s.line?.successors[0];
-  const who = !next ? "If the host leaves, this server stops until they are back."
-    : next === s.line.you ? "If the host leaves, your computer takes over hosting."
-    : `If the host leaves, ${next}'s Relay takes over hosting.`;
-  return s.canHost ? who : `${who} To let your computer take over, install cloudflared (in PowerShell: ${CLOUDFLARED}), then reopen Relay.`;
+  return !next ? "" : next === s.line.you ? "If the host leaves, your computer takes over." : `If the host leaves, ${next}'s Relay takes over.`;
 }
 
 // One window, two screens: the first screen until you host or join, then the dashboard.
@@ -173,7 +165,14 @@ document.addEventListener("drop", (e) => {
   $("text").focus();
 });
 
-/** Used by render.js for the job board and owned areas. */
+/** Used by render.js to show an attached picture. */
+async function loadPicture(file) {
+  const result = await window.hub.call("readFile", file.id);
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
+}
+
+/** Used by render.js for the job board. */
 async function boardAct(what, body) {
   const result = await window.hub.call("board", { what, body });
   if (result.ok) await watch();
