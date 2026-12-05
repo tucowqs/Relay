@@ -42,8 +42,6 @@ interface Settings {
   joined?: Connection; joinedCode?: string;
   /** The database hosted from: "hub.db", or the copy of a friend's server this app took over. */
   hostDb?: string;
-  /** Whether Claude Code gets Relay's hooks while in a server. On unless the person turned it off. */
-  guard?: boolean;
 }
 function load(): Settings {
   try {
@@ -75,7 +73,7 @@ const notice = (text: string) => {
  */
 function guard(inServer: boolean): void {
   try {
-    if (inServer && load().guard !== false) installHooks(process.execPath);
+    if (inServer) installHooks(process.execPath);
     else removeHooks();
   } catch {
     if (inServer) notice("Relay could not add its hooks to Claude Code's settings file, so your Claude is not stopped from editing what others hold. Everything else works.");
@@ -229,7 +227,7 @@ const actions: Record<string, (arg: any) => unknown> = {
     return { ...status, people: status.people.filter((p) => p.toLowerCase() !== myName.toLowerCase()),
       project: s.project ?? "mygame", listPublicly: s.listPublicly ?? false, myName,
       joinedCode: s.joined ? s.joinedCode ?? "" : null, hostedBefore: !!s.hostCode,
-      line: takeover.line() ?? null, canHost: canHost(), update: updates.ready(), guard: s.guard !== false };
+      line: takeover.line() ?? null, canHost: canHost(), update: updates.ready() };
   },
   async start(arg) {
     const { project, myName, listPublicly } = z.object({ project: name, myName: name, listPublicly: z.boolean() }).parse(arg);
@@ -249,11 +247,6 @@ const actions: Record<string, (arg: any) => unknown> = {
   },
   async stop() {
     if (mayStop("Stop hosting")) await stopHosting();
-  },
-  /** Turns Relay's Claude Code hooks on or off, now and for later servers. */
-  setGuard(on) {
-    save({ guard: z.boolean().parse(on) });
-    guard(host.isRunning() || !!load().joined);
   },
   /** Closes Relay, installs the downloaded version and opens it again. */
   async update() {

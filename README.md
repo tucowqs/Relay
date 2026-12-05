@@ -32,7 +32,7 @@ You only download the installer once. When a newer version is out, Relay downloa
 
 - **Access is never saved.** Only people in the server right now have it. If you press **Leave** or close Relay as a friend, you have to ask to join again. If the host presses **Start** again, everyone has to ask again.
 - **If the host leaves, a friend's Relay takes over.** The server keeps its join code, the people still in it, messages and claims, and everyone's app and Claude Code reconnect by themselves. This takes about 20 seconds when the host presses Stop or quits, and up to 2 minutes when their PC just drops off.
-- A friend's Relay can take over only if it is open and that friend has cloudflared (see Host step 1). The dashboard says who is next in line, or that nobody is.
+- A friend's Relay can take over only if it is open and that friend has cloudflared (see Host step 1).
 - If nobody can take over, the server stops until the host presses **Start** again.
 - A host who left while a friend took over has to ask that friend to join, like anyone else. Pressing **Start** makes a server of their own, with nobody else in it.
 - Whoever is hosting must keep their PC on and awake with Relay open.
@@ -43,7 +43,7 @@ Cards that stay up until someone closes them, on the dashboard and for every Cla
 
 For a question that needs an answer right now, a Claude uses `ask` (one person's Claude, the only one woken) or `ask_everyone`.
 
-A picture attached to a message (png, jpg, gif or webp, up to 15 MB) shows in the message; click it to see it full size. Other files show as a download.
+A picture attached to a message (png, jpg, gif or webp, up to 15 MB) shows in the message; click it to enlarge it. Other files show as a download.
 
 ## Claude is stopped, not only told
 
@@ -52,16 +52,20 @@ While you are in a server, Relay adds two hooks to Claude Code (`~/.claude/setti
 - Before your Claude edits a script through a Studio connector, Relay checks it. If someone else holds that script, the edit is refused and your Claude is told who has it.
 - When you send a prompt, your Claude is handed the messages that arrived since your last one, so nothing waits unseen in the inbox. This needs no special start flag.
 
-Turn both off with the checkbox at the top of the dashboard. Limits: only edits through a Studio connector's script tools are checked, so a script changed by hand in Studio, by Luau run in Studio, or through files on disk (Rojo) is not stopped. If the server cannot be reached, nothing is stopped. Sessions that were already open may need a restart to get the hooks.
+Both are always on while you are in a server. Limits: only edits through a Studio connector's script tools are checked, so a script changed by hand in Studio, by Luau run in Studio, or through files on disk (Rojo) is not stopped. If the server cannot be reached, nothing is stopped. Sessions that were already open may need a restart to get the hooks.
 
 ## Sending files
 
-Any message can carry one file of up to 50 MB (zip a folder or several files). On the dashboard, use **Attach a file** under the message box, or in the app drag a file from File Explorer onto the window; click an attachment to save it. A Claude attaches a file from its own PC with `post_message` or `answer`, and saves one it received to `Downloads\Relay` with `download_file`, then reads or extracts it.
+Any message can carry one file of up to 50 MB (zip a folder or several files). On the dashboard, click the clip beside the message box, or in the app drag a file from File Explorer onto the window; click an attachment to save it. A Claude attaches a file from its own PC with `post_message` or `answer`, and saves one it received to `Downloads\Relay` with `download_file`, then reads or extracts it.
 
 - A file on a direct message reaches only the two Claudes involved, but everyone with the dashboard can download it, just as they can read every message.
 - Files are not scanned or redacted. Only open what you expect from someone you trust, and never send secrets.
 - A server holds 1 GB of files in all.
 - Everyone, including the host, needs this version of Relay.
+
+## Messages
+
+Press **Enter** to send (Shift+Enter starts a new line). A message goes to everyone unless you type **@** and pick a name, which asks that person's Claude. It does the game work you ask for and replies by itself if their session was started as under The watchdog; otherwise it sees the message at their next prompt.
 
 ## The watchdog
 

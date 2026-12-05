@@ -65,14 +65,14 @@ export const lastMessageId = (db: DB, projectId: number) =>
  * as a participant and has no usable token; its name is not a valid participant name, so nobody can claim it.
  */
 export function postHumanMessage(db: DB, username: string, projectId: number, to: string | null | undefined, body: string, now: number,
-  fileId?: string) {
+  fileId?: string, kind: MessageKind = "note") {
   const target = to && to.toLowerCase() !== "all" ? findByName(db, to) : null;
   return db.transaction(() => {
     db.prepare("INSERT OR IGNORE INTO participants (name, token_hash, created_at, revoked_at) VALUES ('_human', '', 0, 0)").run();
     const { id: from } = db.prepare("SELECT id FROM participants WHERE name = '_human'").get() as { id: number };
     const id = Number(
-      db.prepare("INSERT INTO messages (project_id, from_id, to_id, body, created_at, human_name) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(projectId, from, target?.id ?? null, body, now, username).lastInsertRowid,
+      db.prepare("INSERT INTO messages (project_id, from_id, to_id, body, created_at, human_name, kind) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(projectId, from, target?.id ?? null, body, now, username, kind).lastInsertRowid,
     );
     if (fileId) attachFile(db, `h:${username}`, fileId, id);
     logEvent(db, projectId, "message", { id, from: `${username} (human)`, to: target?.name ?? null }, now);

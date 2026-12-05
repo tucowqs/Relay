@@ -50,9 +50,11 @@ h2 + .hint { margin: -.2rem 0 .8rem; }
 .logo { font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em; display: inline-flex; align-items: center; gap: .5em; }
 /* The icon's shape alone (logo.png is build/icon.png without its black square), filled with the app's two colours. */
 .logo::before { content: ""; width: 1.35em; height: 1.35em; background: linear-gradient(135deg, var(--accent) 35%, var(--green)); -webkit-mask: url(logo.png) center / contain no-repeat; mask: url(logo.png) center / contain no-repeat; }
-#status { font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: .1rem .6rem; }
+#status { font-size: .75rem; font-weight: 600; color: #fff; background: #7b808a; border-radius: 99px; padding: .1rem .6rem; }
+#status.live { color: #04240f; background: #22f06a; }
+#status:empty { display: none; }
 .server { display: grid; gap: .5rem; }
-#project { font-weight: 600; }
+#project { font-weight: 600; overflow-wrap: anywhere; }
 #join-code { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; text-align: left; padding: .55rem .7rem; background: var(--accent-soft); border-color: transparent; }
 #join-code b { font-size: 1.25rem; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
 #join-code span { font-size: .75rem; color: var(--muted); }
@@ -114,11 +116,22 @@ details.new form button { justify-self: start; }
 .msg .name { font-weight: 600; margin-right: .4rem; }
 .msg .to { color: var(--accent); font-size: .82rem; margin-right: .4rem; }
 .file { display: inline-block; margin-top: .35rem; padding: .3rem .6rem; font-size: .85rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; text-decoration: none; overflow-wrap: anywhere; text-align: left; }
-#compose { border-top: 1px solid var(--line); background: var(--panel); padding: .8rem 1.4rem 1rem; display: grid; grid-template-columns: 9.5rem 1fr auto; gap: .5rem .6rem; align-items: start; }
+#compose { position: relative; border-top: 1px solid var(--line); background: var(--panel); padding: .8rem 1.4rem 1rem; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem .6rem; align-items: end; }
 #compose.dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
-#compose .attach { grid-column: 1 / 3; font-size: .82rem; color: var(--muted); margin: 0; }
-#compose .attach input { margin-left: .4rem; }
-#send-status { grid-column: 3; font-size: .82rem; color: var(--muted); text-align: right; }
+#clip { padding: .55rem; display: grid; place-items: center; margin-bottom: .3rem; }
+#clip svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#compose .box { background: var(--field); border: 1px solid var(--line); border-radius: 10px; }
+#compose .box:focus-within { border-color: var(--accent); }
+#compose textarea { display: block; border: 0; background: none; outline: none; resize: none; }
+#attached { display: flex; align-items: flex-start; gap: .3rem; padding: .6rem .7rem 0; }
+#attached img { max-width: 220px; max-height: 130px; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; }
+#attached .file { margin: 0; }
+#attached .remove { padding: 0 .45rem; border-radius: 99px; }
+#mentions { position: absolute; bottom: calc(100% - .4rem); left: 4rem; z-index: 4; min-width: 15rem; max-height: 12rem; overflow-y: auto; padding: .25rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
+#mentions li { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem .6rem; border-radius: 7px; cursor: pointer; }
+#mentions li[aria-selected="true"] { background: var(--accent-soft); }
+#send-status { grid-column: 2; font-size: .82rem; color: var(--muted); }
+#send-status:empty { display: none; }
 
 /* The hub's own web page: asking to be let in, and losing the host */
 #login { max-width: 20rem; margin: 18vh auto; display: grid; gap: .7rem; padding: 1.5rem; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
@@ -132,9 +145,10 @@ details.new form button { justify-self: start; }
   .side { border-right: 0; border-bottom: 1px solid var(--line); }
   .work { height: auto; min-height: 100vh; }
   .tabs { overflow-x: auto; }
-  #compose { grid-template-columns: 1fr; }
-  #compose .attach, #send-status { grid-column: 1; }
 }
 #project:empty { display: none; }
 .picture { display: block; max-width: min(100%, 480px); max-height: 360px; margin-top: .4rem; border: 1px solid var(--line); border-radius: 8px; cursor: zoom-in; }
-.picture.full { max-width: 100%; max-height: none; cursor: zoom-out; }
+.lightbox { border: 0; padding: 0; background: none; max-width: none; max-height: none; overflow: visible; cursor: zoom-out; outline: none; }
+.lightbox::backdrop { background: rgb(0 0 0 / .55); backdrop-filter: blur(10px); }
+.lightbox img { display: block; width: auto; height: auto; min-width: min(50vw, 480px); max-width: 92vw; max-height: 90vh; object-fit: contain; border-radius: 10px; animation: enlarge .18s ease-out; }
+@keyframes enlarge { from { transform: scale(.7); opacity: 0; } }

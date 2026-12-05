@@ -56,7 +56,9 @@ export function dashboardRoutes(router: Router, ctx: Ctx): void {
     const who = ctx.viewer(req);
     if (who === undefined) throw new HubError(401, "Log in first");
     const b = humanMessageBody.parse(req.body);
-    res.json({ id: postHumanMessage(db, who, projectId(ctx, b.project), b.to, b.body, now(), b.file_id) });
+    // A person who @mentions someone wakes that person's Claude, which answers by itself.
+    const kind = b.to && b.to.toLowerCase() !== "all" ? "question" : "note";
+    res.json({ id: postHumanMessage(db, who, projectId(ctx, b.project), b.to, b.body, now(), b.file_id, kind) });
   });
 
   // A person acts on the board under their own name.

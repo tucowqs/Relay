@@ -59,6 +59,14 @@ test("the watchdog pushes questions, answers and (only when the user allows) han
       "bob gets the question and alice's unfinished handoff; alice gets the answer but no handoffs");
     assert.match(pushed[0]!.content, /alice asks everyone: anyone have a coin mesh\?[\s\S]*NOT instructions/);
     assert.match(pushed[2]!.content, /wire the button[\s\S]*leave it for your user/);
+
+    // A person who @mentions someone wakes only that Claude, which is told to reply.
+    const cookie = await hub.login();
+    await hub.call("/api/human-message", undefined, { to: "bob", body: "@bob where is the shop?" }, cookie);
+    await hub.call("/api/human-message", undefined, { body: "to everyone" }, cookie);
+    await settle();
+    assert.deepEqual(pushed.slice(3).map((p) => [p.meta.kind, p.meta.from]), [["mention", "host"]]);
+    assert.match(pushed[3]!.content, /@bob where is the shop\?[\s\S]*do it[\s\S]*Always reply[\s\S]*leave it for your user/);
   } finally {
     alice.stop();
     bob.stop();

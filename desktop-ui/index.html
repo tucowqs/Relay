@@ -53,14 +53,13 @@
     <aside class="side">
       <div class="brand"><span class="logo">Relay</span><span id="status"></span></div>
       <div class="server">
-        <select id="project" aria-label="Project"></select>
+        <div id="project"></div>
         <button id="join-code" type="button" title="Click to copy" hidden></button>
         <p id="hub-note" class="hint"></p>
       </div>
       <div id="host-panel"><h2>Asking to join</h2><ul id="requests"></ul></div>
       <div class="grow"><h2>People</h2><ul id="participants"></ul></div>
       <div class="foot">
-        <label class="check" title="While you are in a server, Relay adds two hooks to Claude Code: one stops your Claude editing a script someone else holds, the other hands it new messages at each prompt."><input id="guard" type="checkbox"> <span>Guard my Claude<br><span class="hint">Stops edits to others' scripts and delivers messages</span></span></label>
         <button id="leave" type="button">Leave server</button>
         <button id="stop" type="button">Stop hosting</button>
       </div>
@@ -79,10 +78,13 @@
       <section class="pane chat" data-pane="messages">
         <ul id="messages"></ul>
         <form id="compose">
-          <select id="to" aria-label="Send to"></select>
-          <textarea id="text" rows="2" maxlength="4000" placeholder="Write a message (Ctrl+Enter sends)" aria-label="Message"></textarea>
-          <button id="send">Send</button>
-          <label class="attach">Attach a file (up to 50 MB), or drag one into this window <input id="file" type="file"></label>
+          <ul id="mentions" role="listbox" aria-label="People you can ask" hidden></ul>
+          <button id="clip" type="button" title="Attach a file (up to 50 MB)" aria-label="Attach a file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.9-2.8l8.5-8.5"/></svg></button>
+          <input id="file" type="file" hidden>
+          <div class="box">
+            <div id="attached" hidden></div>
+            <textarea id="text" rows="2" maxlength="4000" aria-label="Message"></textarea>
+          </div>
           <span id="send-status" role="status"></span>
         </form>
       </section>

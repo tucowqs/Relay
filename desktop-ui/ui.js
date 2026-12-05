@@ -45,13 +45,6 @@ function row(text, ...buttons) {
   return li;
 }
 
-/** One short line on who hosts next. What happens when nobody can is said when the host stops or quits (main.ts). */
-function ifHostLeaves(s) {
-  if (s.running) return s.successors.length ? `If you leave, ${s.successors[0]}'s Relay takes over.` : "";
-  const next = s.line?.successors[0];
-  return !next ? "" : next === s.line.you ? "If the host leaves, your computer takes over." : `If the host leaves, ${next}'s Relay takes over.`;
-}
-
 // One window, two screens: the first screen until you host or join, then the dashboard.
 async function refresh() {
   const s = await call("state");
@@ -65,7 +58,6 @@ async function refresh() {
     show(s.hostedBefore ? "host" : "join");
     filled = true;
   }
-  $("guard").checked = s.guard;
   const inside = s.running || s.joinedCode !== null;
   const entering = inside && $("app").hidden;
   $("setup").hidden = inside;
@@ -75,8 +67,7 @@ async function refresh() {
   $("stop").hidden = !s.running;
   $("host-panel").hidden = !s.running || !s.requests.length;
   $("leave").hidden = s.running;
-  $("hub-note").textContent = s.running ? s.problem ?? s.codeProblem ?? (s.code ? ifHostLeaves(s) : "Getting a join code...")
-    : ifHostLeaves(s);
+  $("hub-note").textContent = s.running ? s.problem ?? s.codeProblem ?? (s.code ? "" : "Getting a join code...") : "";
   const decide = (id, approve) => async () => {
     await call("decide", { id, approve }).catch(() => {});
     refresh();
@@ -103,33 +94,21 @@ async function watch() {
   $("problem").textContent = problem ?? "";
   $("board").inert = !!problem;
   $("status").textContent = problem ? "Disconnected" : "Live";
+  $("status").classList.toggle("live", !problem);
   if (!problem) render(result.value.state);
 }
 setInterval(watch, 3000);
 setInterval(tickClaims, 1000);
 
-$("compose").onsubmit = async (event) => {
-  event.preventDefault();
-  const status = $("send-status");
-  if ($("to").selectedIndex < 0) return void (status.textContent = "Choose who to send to");
-  const picked = $("file").files[0];
-  if (!picked && !$("text").value.trim()) return void (status.textContent = "Write a message or attach a file");
-  if (picked && picked.size > 50 * 1024 * 1024) return void (status.textContent = "Files can be up to 50 MB");
-  $("send").disabled = true;
-  status.textContent = picked ? "Sending file..." : "";
-  const to = $("to").value || null; // read before the file, in case the choice changes meanwhile
-  const file = picked && { name: picked.name, data: new Uint8Array(await picked.arrayBuffer()) };
-  const result = await window.hub.call("sendMessage", { to, body: $("text").value, file });
-  if (result.ok) $("text").value = $("file").value = "";
-  status.textContent = result.ok ? "Sent" : result.error;
-  $("send").disabled = false;
+setUpCompose(async ({ to, body, file }) => {
+  const sent = file && { name: file.name, data: new Uint8Array(await file.arrayBuffer()) };
+  const result = await window.hub.call("sendMessage", { to, body, file: sent });
+  if (!result.ok) return result.error;
   watch();
-};
-$("text").onkeydown = (e) => {
-  if (e.key === "Enter" && e.ctrlKey && !$("send").disabled) $("compose").requestSubmit();
-};
+  return null;
+});
 
-// A file dropped anywhere on the dashboard is attached to the message; Send still has to be pressed.
+// A file dropped anywhere on the dashboard is attached to the message; Enter still has to be pressed.
 const draggingFiles = (e) => e.dataTransfer.types.includes("Files");
 const canAttach = () => !$("app").hidden && !$("board").inert;
 let dragDone = null;
@@ -160,7 +139,8 @@ document.addEventListener("drop", (e) => {
   if (items[0].webkitGetAsEntry()?.isDirectory) return void (status.textContent = "Zip a folder before attaching it");
   if (files[0].size > 50 * 1024 * 1024) return void (status.textContent = "Files can be up to 50 MB");
   $("file").files = files;
-  status.textContent = `Attached ${files[0].name}`;
+  status.textContent = "";
+  showAttached();
   $("compose").scrollIntoView({ block: "nearest" });
   $("text").focus();
 });
@@ -240,7 +220,6 @@ on("start", async () => say(await call("start",
 on("stop", () => call("stop"));
 on("update", () => call("update"));
 on("leave", () => call("leave"));
-$("guard").onchange = () => call("setGuard", $("guard").checked).catch(() => {}).finally(refresh);
 window.hub.onChange(refresh);
 window.hub.onNotice((text) => say(text));
 $("message").onclick = () => say("");

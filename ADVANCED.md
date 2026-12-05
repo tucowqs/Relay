@@ -100,7 +100,7 @@ All accept an optional `project`.
 
 Files: `POST /api/upload?name=` (token, raw `application/octet-stream` body) returns `file.id`; send it as `file_id` in `/api/message`. Dashboard sessions use `/api/human-upload` and `/api/human-message`. `GET /api/file/:id` downloads. The bytes are kept in a `<database>.files` folder; standby apps copy them through `/api/replica/files` and `/api/replica/file/:id`. An upload not sent within an hour is dropped at the next upload.
 
-A dashboard session may also `POST /api/human-message { to?, body }`; these arrive labelled `name (human)`, using the name the viewer was let in under (the host's is the name in the app, or `HUB_NAME` for the command-line hub, default `host`).
+A dashboard session may also `POST /api/human-message { to?, body }`; these arrive labelled `name (human)`, using the name the viewer was let in under (the host's is the name in the app, or `HUB_NAME` for the command-line hub, default `host`). One sent `to` a participant is a `question`: the watchdog wakes that Claude, which is told to do the game work asked for (within the same limits as picking up handoffs) and always reply with `post_message`.
 
 ## Join codes and the public list
 

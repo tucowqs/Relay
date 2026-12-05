@@ -40,6 +40,7 @@ function startLive() {
     source?.close();
     source = null;
     $("status").textContent = "Polling every 3s";
+    $("status").classList.add("live");
     poll ??= setInterval(refresh, 3000);
   };
   source = new EventSource("/api/stream");
@@ -47,6 +48,7 @@ function startLive() {
   source.onmessage = () => {
     clearTimeout(timeout);
     $("status").textContent = "Live";
+    $("status").classList.add("live");
     refresh();
   };
   source.onerror = () => {
@@ -73,6 +75,7 @@ async function refresh() {
     if (!tick) startLive();
   } catch {
     $("status").textContent = "Hub unreachable";
+    $("status").classList.remove("live");
     if (!$("app").hidden) setReachable(false);
   }
 }
@@ -124,44 +127,25 @@ $("close-tab").addEventListener("click", () => {
   setTimeout(() => ($("close-note").textContent = "Your browser blocked that. Press Ctrl+W to close the tab."), 300);
 });
 
-$("compose").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const status = $("send-status");
-  if ($("to").selectedIndex < 0) return void (status.textContent = "Choose who to send to");
-  const file = $("file").files[0];
-  if (!file && !$("text").value.trim()) return void (status.textContent = "Write a message or attach a file");
-  if (file && file.size > 50 * 1024 * 1024) return void (status.textContent = "Files can be up to 50 MB");
-  const to = $("to").value || null;
-  $("send").disabled = true;
-  status.textContent = file ? "Sending file..." : "";
-  try {
-    let fileId;
-    if (file) {
-      const up = await fetch(`/api/human-upload?name=${encodeURIComponent(file.name)}`,
-        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
-      if (up.status === 401) return showLogin();
-      const reply = await up.json().catch(() => ({}));
-      if (!up.ok) throw new Error(reply.error ?? "Not sent");
-      fileId = reply.file.id;
-    }
-    const res = await fetch("/api/human-message", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ project: $("project").value, to, body: $("text").value, file_id: fileId }),
-    });
-    if (res.status === 401) return showLogin();
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Not sent");
-    $("text").value = $("file").value = "";
-    status.textContent = "Sent";
-    await refresh();
-  } catch (e) {
-    status.textContent = e.message;
-  } finally {
-    $("send").disabled = false;
+setUpCompose(async ({ to, body, file }) => {
+  let fileId;
+  if (file) {
+    const up = await fetch(`/api/human-upload?name=${encodeURIComponent(file.name)}`,
+      { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+    if (up.status === 401) return showLogin(), "Log in first";
+    const reply = await up.json().catch(() => ({}));
+    if (!up.ok) return reply.error ?? "Not sent";
+    fileId = reply.file.id;
   }
-});
-$("text").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && e.ctrlKey && !$("send").disabled) $("compose").requestSubmit();
+  const res = await fetch("/api/human-message", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project: $("project").value, to, body, file_id: fileId }),
+  });
+  if (res.status === 401) return showLogin(), "Log in first";
+  if (!res.ok) return (await res.json().catch(() => ({}))).error ?? "Not sent";
+  await refresh();
+  return null;
 });
 
 /** Used by render.js to show an attached picture. */

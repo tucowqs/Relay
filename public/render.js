@@ -70,12 +70,25 @@ function picture(file) {
   const img = el("img", "picture");
   img.alt = file.name;
   img.hidden = true;
-  img.onclick = () => img.classList.toggle("full");
+  img.onclick = () => enlarge(img);
   pictures.get(file.id).then((url) => {
     img.src = url;
     img.hidden = false;
   }, () => {});
   return img;
+}
+
+/** A picture in the middle of the window, with the rest blurred behind it. A click or Escape closes it. */
+function enlarge(picture) {
+  const view = el("dialog", "lightbox");
+  const img = el("img");
+  img.src = picture.src;
+  img.alt = picture.alt;
+  view.append(img);
+  view.onclick = () => view.close();
+  view.onclose = () => view.remove();
+  document.body.append(view);
+  view.showModal();
 }
 
 /** A message's attached file: a download link in a browser; in the app, a button (ui.js defines saveFile). */
@@ -243,30 +256,171 @@ function renderHandoffs(state) {
 function render(state) {
   // A host on an older version sends none of these.
   state = { jobs: [], host: null, ...state };
-  $("text").placeholder = `Message as ${state.you} (Ctrl+Enter sends)`;
+  $("text").placeholder = `Message as ${state.you}. Type @ to ask someone's Claude`;
   $("join-code").hidden = !state.join_code;
   if (state.join_code && $("join-code").dataset.code !== state.join_code) {
     $("join-code").dataset.code = state.join_code;
     $("join-code").replaceChildren(el("b", "", state.join_code), el("span", "", "join code · copy"));
   }
-  $("project").replaceChildren(...state.projects.map((p) => new Option(p, p, false, p === state.project)));
-  $("project").disabled = state.projects.length < 2;
+  // The app is in one server, so it only names it; the web page of a hub with several projects can switch.
+  if ($("project").tagName === "SELECT") {
+    $("project").replaceChildren(...state.projects.map((p) => new Option(p, p, false, p === state.project)));
+    $("project").disabled = state.projects.length < 2;
+  } else $("project").textContent = state.project ?? "";
 
-  const names = state.participants.map((p) => p.name);
-  const to = $("to");
-  if (to.dataset.signature !== JSON.stringify(names)) {
-    to.dataset.signature = JSON.stringify(names);
-    const chosen = to.value;
-    to.replaceChildren(new Option("Everyone", ""), ...names.map((n) => new Option(`${n}'s Claude`, n)));
-    // If the chosen person is gone, select nothing rather than silently sending to everyone.
-    to.value = chosen;
-  }
+  people = state.participants.map((p) => p.name);
 
   renderPeople(state);
   renderMessages(state);
   renderJobs(state);
   renderScripts(state);
   renderHandoffs(state);
+}
+
+let people = []; // who can be @mentioned
+
+/** The names @mentioned in a message, longest first so "@Sam Lee" is not read as "@Sam". */
+function mentioned(body) {
+  const found = [];
+  const longest = [...people].sort((a, b) => b.length - a.length);
+  for (const at of body.matchAll(/(?<!\S)@/g)) {
+    const rest = body.slice(at.index + 1);
+    const name = longest.find((n) => same(rest.slice(0, n.length), n) && !/^[\w-]/.test(rest.slice(n.length)));
+    if (name && !found.includes(name)) found.push(name);
+  }
+  return found;
+}
+
+let attachedUrl = null;
+
+/** The chosen file, shown inside the message box above the text: a picture as itself, anything else by name. */
+function showAttached() {
+  const file = $("file").files[0];
+  if (attachedUrl) URL.revokeObjectURL(attachedUrl);
+  attachedUrl = null;
+  $("attached").hidden = !file;
+  if (!file) return $("attached").replaceChildren();
+  const type = PICTURE[file.name.split(".").pop().toLowerCase()];
+  let shown;
+  if (type && file.size <= MAX_PICTURE_BYTES) {
+    attachedUrl = URL.createObjectURL(file);
+    shown = el("img");
+    shown.src = attachedUrl;
+    shown.alt = file.name;
+    shown.title = file.name;
+    shown.onclick = () => enlarge(shown);
+  } else shown = el("span", "file", `📎 ${file.name} (${sizeText(file.size)})`);
+  const remove = el("button", "remove", "×");
+  remove.type = "button";
+  remove.title = "Remove the file";
+  remove.onclick = () => {
+    $("file").value = "";
+    showAttached();
+    $("text").focus();
+  };
+  $("attached").replaceChildren(shown, remove);
+  $("text").focus();
+}
+
+/**
+ * The message box: Enter sends (Shift+Enter starts a new line), the clip attaches a file and "@name" asks that
+ * person's Claude. The page supplies send({ to, body, file }), which resolves to an error text or null.
+ */
+function setUpCompose(send) {
+  const text = $("text");
+  const status = $("send-status");
+  let sending = false;
+  let choices = []; // names offered for the "@..." being typed
+  let chosen = 0;
+  let start = 0; // where that "@" is
+
+  const close = () => {
+    choices = [];
+    $("mentions").hidden = true;
+  };
+  const pick = (name) => {
+    text.setRangeText(`@${name} `, start, text.selectionStart, "end");
+    close();
+    text.focus();
+  };
+  const draw = () => {
+    $("mentions").hidden = !choices.length;
+    $("mentions").replaceChildren(...choices.map((name, i) => {
+      const li = el("li", "", `@${name}`);
+      li.append(el("span", "meta", `${name}'s Claude`));
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", String(i === chosen));
+      li.onmousedown = (e) => {
+        e.preventDefault(); // keeps the cursor in the message
+        pick(name);
+      };
+      return li;
+    }));
+  };
+  const suggest = () => {
+    const typed = /(?<!\S)@([^@\n]{0,40})$/.exec(text.value.slice(0, text.selectionStart));
+    if (!typed) return close();
+    start = typed.index;
+    choices = people.filter((n) => n.toLowerCase().startsWith(typed[1].toLowerCase()));
+    chosen = 0;
+    draw();
+  };
+
+  text.oninput = suggest;
+  text.onclick = suggest;
+  text.onblur = close;
+  text.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (choices.length) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        chosen = (chosen + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length;
+        return draw();
+      }
+      if (e.key === "Escape") return close();
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+        e.preventDefault();
+        return pick(choices[chosen]);
+      }
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      $("compose").requestSubmit();
+    }
+  };
+  $("clip").onclick = () => $("file").click();
+  $("file").onchange = () => {
+    status.textContent = "";
+    showAttached();
+  };
+  $("compose").onsubmit = async (event) => {
+    event.preventDefault();
+    if (sending) return;
+    const body = text.value;
+    const file = $("file").files[0];
+    if (!file && !body.trim()) return;
+    if (file && file.size > 50 * 1024 * 1024) return void (status.textContent = "Files can be up to 50 MB");
+    const names = mentioned(body);
+    if (names.length > 1) return void (status.textContent = "@ one person per message");
+    // A message that opens with a name nobody has is a typo, not something to send to everyone.
+    if (!names.length && /^\s*@(?!(all|everyone)\b)/i.test(body)) return void (status.textContent = "Nobody here has that name");
+    close();
+    sending = true;
+    $("clip").disabled = text.readOnly = true;
+    status.textContent = file ? "Sending file..." : "";
+    let error;
+    try {
+      error = await send({ to: names[0] ?? null, body, file });
+    } catch (e) {
+      error = e.message;
+    }
+    sending = false;
+    $("clip").disabled = text.readOnly = false;
+    status.textContent = error ?? "";
+    if (error) return;
+    text.value = $("file").value = "";
+    showAttached();
+  };
 }
 
 /** Tabs, the join code button and the new-card form. `afterChange` runs once a form's change is made. */
