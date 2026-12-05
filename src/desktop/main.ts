@@ -13,6 +13,7 @@ import { connectClaude, connection, type Connection } from "./claude.js";
 import { directoryUrl, findServer, joinCode, joinStatus, listServers, requestJoin } from "./directory.js";
 import { installHooks, removeHooks } from "./hooks.js";
 import { canHost, createHost, LOCAL_URL } from "./host.js";
+import { createStandIn } from "./standIn.js";
 import { createTakeover } from "./takeover.js";
 import { createUpdates } from "./update.js";
 import { BOARD_ACTS, boardAct, fetchFile, HubAway, leaveServer, OldHub, openSession, readDashboard, sendMessage, uploadFile, SessionEnded, type Hub } from "./viewer.js";
@@ -42,6 +43,8 @@ interface Settings {
   joined?: Connection; joinedCode?: string;
   /** The database hosted from: "hub.db", or the copy of a friend's server this app took over. */
   hostDb?: string;
+  /** Off only if the person turned off answering while their Claude Code is closed. */
+  standIn?: boolean;
 }
 function load(): Settings {
   try {
@@ -199,6 +202,18 @@ const takeover = createTakeover({
 
 const updates = createUpdates(changed);
 
+createStandIn({
+  server() {
+    const at = hub();
+    const s = load();
+    return at && s.myName ? { ...at, project: host.isRunning() ? s.project : s.joined?.p, me: s.myName } : undefined;
+  },
+  messages: async () => (await onDashboard(readDashboard)).messages ?? [],
+  on: () => load().standIn !== false,
+  execPath: process.execPath,
+  dir: data("stand-in"),
+});
+
 /**
  * Asks the host before they stop or quit, and says what it does to the others. This is the one place the host is
  * told that nobody can take over, and how a friend's Relay could.
@@ -227,8 +242,9 @@ const actions: Record<string, (arg: any) => unknown> = {
     return { ...status, people: status.people.filter((p) => p.toLowerCase() !== myName.toLowerCase()),
       project: s.project ?? "mygame", listPublicly: s.listPublicly ?? false, myName,
       joinedCode: s.joined ? s.joinedCode ?? "" : null, hostedBefore: !!s.hostCode,
-      line: takeover.line() ?? null, canHost: canHost(), update: updates.ready() };
+      line: takeover.line() ?? null, canHost: canHost(), update: updates.ready(), standIn: s.standIn !== false };
   },
+  setStandIn: (on) => save({ standIn: z.boolean().parse(on) }),
   async start(arg) {
     const { project, myName, listPublicly } = z.object({ project: name, myName: name, listPublicly: z.boolean() }).parse(arg);
     if (myName.toLowerCase() === "all") throw new Error('"all" is reserved; use another name');

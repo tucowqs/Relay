@@ -5,7 +5,7 @@ import { ROOT } from "../db.js";
 import { EDIT_TOOLS } from "../editGuard.js";
 
 /**
- * Adds Relay's two hooks to Claude Code's user settings, and takes them out again. They run guard.js on this app's
+ * Adds Relay's three hooks to Claude Code's user settings, and takes them out again. They run guard.js on this app's
  * own executable. Everything else in the settings file is left exactly as it is.
  */
 const settingsFile = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json");
@@ -55,6 +55,7 @@ export function installHooks(execPath: string, file = settingsFile()): void {
   settings.hooks ??= {};
   (settings.hooks.PreToolUse ??= []).push({ matcher: EDIT_TOOLS, hooks: [run("edit")] });
   (settings.hooks.UserPromptSubmit ??= []).push({ hooks: [run("prompt")] });
+  (settings.hooks.Stop ??= []).push({ hooks: [run("stop")] });
   write(file, settings);
 }
 

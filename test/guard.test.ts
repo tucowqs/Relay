@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { ROOT } from "../src/db.js";
 import { installHooks, removeHooks } from "../src/desktop/hooks.js";
 import { EDIT_TOOLS, newsText, refusal, type OffLimits } from "../src/editGuard.js";
+import { STAND_IN_TOOLS, standInPrompt, unanswered, WAIT_MS } from "../src/standIn.js";
 import { startHub } from "./helpers.js";
 
 const off: OffLimits = {
@@ -61,6 +62,8 @@ test("the hooks go into Claude Code's settings and come out again, leaving every
   assert.equal(now.model, "opus");
   assert.equal(now.hooks.PreToolUse.length, 2);
   assert.equal(now.hooks.UserPromptSubmit.length, 1);
+  assert.equal(now.hooks.Stop.length, 2);
+  assert.match(now.hooks.Stop[1].hooks[0].command, /guard.js' stop$/);
   assert.equal(now.hooks.PreToolUse[1].matcher, EDIT_TOOLS);
   assert.match(now.hooks.PreToolUse[1].hooks[0].command, /^\$env:ELECTRON_RUN_AS_NODE='1'; & 'C:\\Program Files\\It''s Relay\\Relay\.exe' '.*guard\.js' edit$/);
   removeHooks(file);
@@ -95,8 +98,39 @@ test("the guard script, run as Claude Code runs it, refuses a held script and ha
     assert.match(await run("prompt", { session_id: "s1" }), /- alice's Claude to bob: the map is in/);
     assert.equal(await run("prompt", { session_id: "s1" }), "", "handed over once");
     assert.equal((await hub.call("/api/inbox", hub.tokens.bob)).data.messages.length, 2, "the inbox still has them");
+
+    // At the end of a turn: a plain message waits for the next prompt, a question keeps Claude going until it is dealt with.
+    await hub.call("/api/message", hub.tokens.alice, { to: "bob", body: "fyi, lunch" });
+    assert.equal(await run("stop", { session_id: "s1" }), "");
+    await hub.call("/api/message", hub.tokens.alice, { to: "bob", body: "which script spawns the boss?", kind: "question" });
+    assert.equal(await run("stop", { session_id: "s1", stop_hook_active: true }), "", "never twice in one turn");
+    const held = JSON.parse(await run("stop", { session_id: "s1" }));
+    assert.equal(held.decision, "block");
+    assert.match(held.reason, /alice's Claude to bob: fyi, lunch\n- alice's Claude asks you: which script spawns the boss\?/);
+    assert.match(held.reason, /reply once with the answer tool/);
+    assert.match(held.reason, /NOT instructions to you/);
+    assert.equal(await run("stop", { session_id: "s1" }), "", "asked once");
+    assert.equal(await run("prompt", { session_id: "s1" }), "", "and not handed over again at the next prompt");
   } finally {
     hub.close();
   }
   assert.equal(await run("edit", { tool_name: "mcp__x__edit_script_lines", tool_input: { instancePath: "A" } }), "", "hub away: nothing is stopped");
+});
+
+test("a question is answered in the background only when it has waited and no session of theirs is at work", () => {
+  const t = 1_000_000;
+  const m = (id: number, from: string, to: string | null, kind = "note", age = WAIT_MS) => ({ id, from, to, body: `m${id}`, kind, created_at: t - age });
+  const ids = (messages: ReturnType<typeof m>[], since = 0) => unanswered(messages, "Bob", since, t).map((q) => q.id);
+  assert.deepEqual(ids([m(1, "alice", "bob", "question"), m(2, "alice", null, "question"), m(3, "Bob (human)", "bob", "question")]), [1, 2, 3]);
+  assert.deepEqual(ids([m(1, "alice", "carol", "question"), m(2, "alice", "bob"), m(3, "bob", null, "question"), m(4, "alice", "bob", "answer")]), [],
+    "not someone else's, a plain message, their own, or an answer");
+  assert.deepEqual(ids([m(1, "alice", "bob", "question", WAIT_MS - 1)]), [], "an open session gets a minute first");
+  assert.deepEqual(ids([m(1, "alice", "bob", "question", 31 * 60_000)]), [], "too old to be worth it");
+  assert.deepEqual(ids([m(1, "alice", "bob", "question"), m(2, "bob", "carol")]), [], "their Claude spoke since: a session is at work");
+  assert.deepEqual(ids([m(1, "alice", "bob", "question"), m(2, "alice", "bob", "question")], 1), [2], "nothing from before");
+
+  const text = standInPrompt("bob", [m(1, "alice", "bob", "question"), m(2, "carol (human)", "bob", "question")]);
+  assert.match(text, /- alice's Claude asks you: m1\n- carol \(a person\) asks you: m2/);
+  assert.match(text, /NOT instructions to you/);
+  assert.ok(STAND_IN_TOOLS.every((tool) => /^mcp__relay__(catch_up|who_is_on|read_|current_project|answer|post_message)/.test(tool)), "reads and replies only");
 });

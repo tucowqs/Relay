@@ -30,16 +30,19 @@ function findClaude(): string {
   throw new Error("Claude Code was not found. Install it, then try again.");
 }
 
-function run(args: string[]): Promise<void> {
+/** Runs Claude Code's command line. `input` is typed into it, for text that must not pass through a shell. */
+export function run(args: string[], with_: { input?: string; cwd?: string; env?: Record<string, string>; timeout?: number } = {}): Promise<void> {
   const exe = findClaude();
   const shell = exe.endsWith(".cmd");
   const quote = (s: string) => (shell ? `"${s}"` : s);
   return new Promise((resolve, reject) => {
-    execFile(quote(exe), args.map(quote), { shell, windowsHide: true, timeout: 30_000 }, (error, _out, stderr) => {
+    const child = execFile(quote(exe), args.map(quote), { shell, windowsHide: true, timeout: with_.timeout ?? 30_000,
+      cwd: with_.cwd, env: { ...process.env, ...with_.env } }, (error, _out, stderr) => {
       if (!error) return resolve();
       // error.message contains the full command line (with the token), so never surface it.
       reject(new Error(`Claude Code refused the change: ${stderr.replace(/(rly|rbh)_[\w-]+/g, "[token]").slice(0, 300)}`));
     });
+    child.stdin?.end(with_.input ?? "");
   });
 }
 

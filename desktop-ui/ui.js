@@ -65,6 +65,7 @@ async function refresh() {
   hosting = s.running;
   me = s.myName;
   $("stop").hidden = !s.running;
+  $("stand-in").checked = s.standIn;
   $("host-panel").hidden = !s.running || !s.requests.length;
   $("leave").hidden = s.running;
   $("hub-note").textContent = s.running ? s.problem ?? s.codeProblem ?? (s.code ? "" : "Getting a join code...") : "";
@@ -220,6 +221,7 @@ on("start", async () => say(await call("start",
 on("stop", () => call("stop"));
 on("update", () => call("update"));
 on("leave", () => call("leave"));
+$("stand-in").onchange = () => call("setStandIn", $("stand-in").checked).catch(() => {});
 window.hub.onChange(refresh);
 window.hub.onNotice((text) => say(text));
 $("message").onclick = () => say("");

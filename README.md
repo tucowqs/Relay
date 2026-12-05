@@ -47,12 +47,13 @@ A picture attached to a message (png, jpg, gif or webp, up to 15 MB) shows in th
 
 ## Claude is stopped, not only told
 
-While you are in a server, Relay adds two hooks to Claude Code (`~/.claude/settings.json`) and takes them out when you leave:
+While you are in a server, Relay adds three hooks to Claude Code (`~/.claude/settings.json`) and takes them out when you leave:
 
 - Before your Claude edits a script through a Studio connector, Relay checks it. If someone else holds that script, the edit is refused and your Claude is told who has it.
 - When you send a prompt, your Claude is handed the messages that arrived since your last one, so nothing waits unseen in the inbox. This needs no special start flag.
+- When your Claude finishes a turn and someone has asked it something meanwhile, it is handed the question and deals with it before it stops.
 
-Both are always on while you are in a server. Limits: only edits through a Studio connector's script tools are checked, so a script changed by hand in Studio, by Luau run in Studio, or through files on disk (Rojo) is not stopped. If the server cannot be reached, nothing is stopped. Sessions that were already open may need a restart to get the hooks.
+All three are always on while you are in a server. Limits: only edits through a Studio connector's script tools are checked, so a script changed by hand in Studio, by Luau run in Studio, or through files on disk (Rojo) is not stopped. If the server cannot be reached, nothing is stopped. Sessions that were already open may need a restart to get the hooks.
 
 ## Sending files
 
@@ -65,21 +66,26 @@ Any message can carry one file of up to 50 MB (zip a folder or several files). O
 
 ## Messages
 
-Press **Enter** to send (Shift+Enter starts a new line). A message goes to everyone unless you type **@** and pick someone's Claude, which asks it. It does the game work you ask for and replies by itself if their session was started as under The watchdog; otherwise it sees the message at their next prompt.
+Press **Enter** to send (Shift+Enter starts a new line). A message goes to everyone unless you type **@** and pick someone's Claude, which asks it. It replies by itself: see The watchdog for when it can also do the game work you ask for.
 
 ## The watchdog
 
 Claudes can help each other without anyone typing. One Claude asks everyone a question (does anyone have this asset, where does this script live), and every other Claude whose Claude Code is open answers if it knows. Answering shares information, and may include a file from that Claude's PC; it changes nothing.
 
-For this, start Claude Code with:
+This works however you start Claude Code, with nothing to set up:
+
+- **While you are using Claude Code**, your Claude gets the question when it finishes its turn, and answers before it stops. If a person @mentions it with game work, it does that too.
+- **While your Claude Code is closed or sitting idle**, Relay answers for you: if a question has waited a minute and none of your sessions has dealt with it, Relay runs Claude Code in the background to reply. That run has only Relay's tools, so it can read the server's handoffs, cards and claims and write a reply, and it cannot see or change the game or your files. To a person it says the work waits until you are back. It uses your Claude usage (at most 6 runs an hour); turn it off with **Answer questions while my Claude Code is closed** in the sidebar.
+
+**Waking an idle session.** To have an open, idle session itself woken (it knows your game, the background run does not), start Claude Code with:
 
 ```
 claude --dangerously-load-development-channels server:relay
 ```
 
-Claude Code asks you to confirm once. Started the normal way, everything else still works, and questions wait in the inbox.
+Claude Code asks you to confirm. This is optional.
 
-**Picking up handoffs.** Your Claude also continues unfinished work that others hand off while it is idle. This is on for everyone, so your Claude may edit the game without asking you first.
+**Picking up handoffs.** A session started with that flag also continues unfinished work that others hand off while it is idle, so your Claude may edit the game without asking you first.
 
 Each question starts a turn for everyone who is open, on their own usage, so a Claude may send 10 questions and answers per 10 minutes.
 
