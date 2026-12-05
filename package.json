@@ -14,7 +14,7 @@
     "revoke-participant": "node dist/src/cli.js revoke-participant",
     "add-project": "node dist/src/cli.js add-project",
     "app": "tsc && electron .",
-    "exe": "tsc && electron-builder --win --publish never && node build/update-feeds.mjs"
+    "exe": "tsc && electron-builder --win --publish never && node build/update-feed.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -38,9 +38,8 @@
   "build": {
     "appId": "local.relay",
     "publish": {
-      "provider": "github",
-      "owner": "tucowqs",
-      "repo": "Relay"
+      "provider": "generic",
+      "url": "https://raw.githubusercontent.com/tucowqs/Relay/main/updates"
     },
     "productName": "Relay",
     "files": [

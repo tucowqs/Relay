@@ -2,7 +2,7 @@ import { app } from "electron";
 import updater from "electron-updater";
 
 /**
- * Updates from the project's GitHub releases. A newer version is downloaded in the background, and installed only when
+ * Updates are announced by updates/latest.yml on the main branch, which points at the installer in a GitHub release. A newer version is downloaded in the background, and installed only when
  * the person presses the button, never by itself.
  */
 const EVERY_MS = 60 * 60 * 1000;
@@ -11,15 +11,13 @@ export function createUpdates(onReady: () => void) {
   let ready: string | null = null;
   if (app.isPackaged) { // run from source, there is nothing to replace
     const { autoUpdater } = updater;
-    // stable.yml, not latest.yml: that one is kept for the development builds (see build/update-feeds.mjs).
-    autoUpdater.channel = "stable";
-    autoUpdater.allowDowngrade = false; // setting the channel turns it on
+    autoUpdater.disableDifferentialDownload = true; // releases carry no blockmap
     autoUpdater.autoInstallOnAppQuit = false;
     autoUpdater.on("update-downloaded", ({ version }) => {
       ready = version;
       onReady();
     });
-    autoUpdater.on("error", () => {}); // offline, or a release without update files: tried again later
+    autoUpdater.on("error", () => {}); // offline, or no update file: tried again later
     const check = () => void autoUpdater.checkForUpdates().catch(() => {});
     void app.whenReady().then(check);
     setInterval(check, EVERY_MS).unref();

@@ -117,7 +117,9 @@ The list is public and unauthenticated: anyone can publish any name. Codes can b
 
 ## Releasing
 
-Bump `version` in `package.json`, run `npm run exe`, and publish a GitHub release tagged `v<version>` with all four files from `release`: `RelaySetup.exe`, `RelaySetup.exe.blockmap`, `stable.yml` and `latest.yml`. Installed apps find updates through `stable.yml`. `latest.yml` always says 1.9.0, so that installs of the development builds (1.1.0 to 1.8.0) move to the current release.
+1. Bump `version` in `package.json` and run `npm run exe`. This also writes `updates/latest.yml`.
+2. Publish a GitHub release tagged `v<version>` with one file: `release/RelaySetup.exe`.
+3. Then commit and push `updates/latest.yml`. Installed apps offer the update once it is on `main`, so push it only after the release is up.
 
 ## Tests
 
