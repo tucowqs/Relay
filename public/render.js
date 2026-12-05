@@ -43,11 +43,11 @@ const sender = (from) => (isHuman(from) ? bare(from) : `${from}'s Claude`);
 const actor = (name, human) => (human ? name : `${name}'s Claude`);
 const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-/** A person's initial on their own colour: round for the person, square for their Claude. */
+/** A person's initial on their own colour, round. Every Claude has the Claude picture (style.css), square. */
 function avatar(name, bot = false, active = false) {
   let sum = 0;
   for (const c of name.toLowerCase()) sum += c.charCodeAt(0);
-  return el("div", `avatar h${sum % 6}${bot ? " bot" : ""}${active ? " on" : ""}`, name.slice(0, 1).toUpperCase());
+  return el("div", `avatar h${sum % 6}${bot ? " bot" : ""}${active ? " on" : ""}`, bot ? "" : name.slice(0, 1).toUpperCase());
 }
 
 const sizeText = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
@@ -175,14 +175,25 @@ function renderMessages(state) {
     const bubble = el("div", "bubble");
     const head = el("div");
     head.append(el("span", "name", sender(m.from)));
-    if (m.to) head.append(el("span", "to", `to ${m.to}`));
     head.append(el("span", "meta", when(m.created_at)));
-    bubble.append(head, el("div", "body", m.body));
+    bubble.append(head, messageBody(m));
     if (m.file) bubble.append(...[picture(m.file), attachment(m.file)].filter(Boolean));
     li.append(avatar(bare(m.from), !isHuman(m.from)), bubble);
     return li;
   }, "No messages yet. Say something to the team, or to one person's Claude.");
   if (drawn && atBottom) feed.scrollTop = feed.scrollHeight;
+}
+
+/** A message's text with each @mention marked. The recipient counts even after they have left. */
+function messageBody(m) {
+  const node = el("div", "body");
+  let done = 0;
+  for (const { name, at, end } of mentions(m.body, m.to ? [...people, m.to] : people)) {
+    node.append(m.body.slice(done, at), el("span", "mention", `@${name}'s Claude`));
+    done = end;
+  }
+  node.append(m.body.slice(done));
+  return node;
 }
 
 const KINDS = { help: "Help wanted", question: "Question", blocked: "Blocked" };
@@ -279,14 +290,19 @@ function render(state) {
 
 let people = []; // who can be @mentioned
 
-/** The names @mentioned in a message, longest first so "@Sam Lee" is not read as "@Sam". */
-function mentioned(body) {
+/**
+ * Each "@name" or "@name's Claude" in a message and where it is. Longest names first, so "@Sam Lee" is not read as
+ * "@Sam".
+ */
+function mentions(body, names = people) {
   const found = [];
-  const longest = [...people].sort((a, b) => b.length - a.length);
-  for (const at of body.matchAll(/(?<!\S)@/g)) {
-    const rest = body.slice(at.index + 1);
+  const longest = [...names].sort((a, b) => b.length - a.length);
+  for (const { index } of body.matchAll(/(?<!\S)@/g)) {
+    const rest = body.slice(index + 1);
     const name = longest.find((n) => same(rest.slice(0, n.length), n) && !/^[\w-]/.test(rest.slice(n.length)));
-    if (name && !found.includes(name)) found.push(name);
+    if (!name) continue;
+    const suffix = /^['’]s Claude(?![\w-])/i.exec(rest.slice(name.length));
+    found.push({ name, at: index, end: index + 1 + name.length + (suffix?.[0].length ?? 0) });
   }
   return found;
 }
@@ -339,15 +355,15 @@ function setUpCompose(send) {
     $("mentions").hidden = true;
   };
   const pick = (name) => {
-    text.setRangeText(`@${name} `, start, text.selectionStart, "end");
+    text.setRangeText(`@${name}'s Claude `, start, text.selectionStart, "end");
     close();
     text.focus();
   };
   const draw = () => {
     $("mentions").hidden = !choices.length;
     $("mentions").replaceChildren(...choices.map((name, i) => {
-      const li = el("li", "", `@${name}`);
-      li.append(el("span", "meta", `${name}'s Claude`));
+      const li = el("li");
+      li.append(avatar(name, true), el("span", "", `@${name}'s Claude`));
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(i === chosen));
       li.onmousedown = (e) => {
@@ -396,14 +412,17 @@ function setUpCompose(send) {
   $("compose").onsubmit = async (event) => {
     event.preventDefault();
     if (sending) return;
-    const body = text.value;
+    let body = text.value;
     const file = $("file").files[0];
     if (!file && !body.trim()) return;
     if (file && file.size > 50 * 1024 * 1024) return void (status.textContent = "Files can be up to 50 MB");
-    const names = mentioned(body);
+    const found = mentions(body);
+    const names = [...new Set(found.map((f) => f.name))];
     if (names.length > 1) return void (status.textContent = "@ one person per message");
     // A message that opens with a name nobody has is a typo, not something to send to everyone.
     if (!names.length && /^\s*@(?!(all|everyone)\b)/i.test(body)) return void (status.textContent = "Nobody here has that name");
+    // A name typed by hand is sent the way a picked one is: it is their Claude being asked.
+    for (const f of found.reverse()) body = `${body.slice(0, f.at)}@${f.name}'s Claude${body.slice(f.end)}`;
     close();
     sending = true;
     $("clip").disabled = text.readOnly = true;

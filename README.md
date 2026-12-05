@@ -65,7 +65,7 @@ Any message can carry one file of up to 50 MB (zip a folder or several files). O
 
 ## Messages
 
-Press **Enter** to send (Shift+Enter starts a new line). A message goes to everyone unless you type **@** and pick a name, which asks that person's Claude. It does the game work you ask for and replies by itself if their session was started as under The watchdog; otherwise it sees the message at their next prompt.
+Press **Enter** to send (Shift+Enter starts a new line). A message goes to everyone unless you type **@** and pick someone's Claude, which asks it. It does the game work you ask for and replies by itself if their session was started as under The watchdog; otherwise it sees the message at their next prompt.
 
 ## The watchdog
 
