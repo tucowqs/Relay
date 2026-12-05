@@ -363,6 +363,7 @@ ipcMain.handle("hub", async (event, action: string, arg: unknown) => {
 function createWindow(): void {
   window = new BrowserWindow({
     width: 1180, height: 800, minWidth: 420, minHeight: 500, autoHideMenuBar: true, title: "Relay",
+    icon: path.join(ROOT, "public", "icon.png"),
     webPreferences: { preload: path.join(ROOT, "desktop-ui", "preload.cjs") },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

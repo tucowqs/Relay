@@ -47,8 +47,9 @@ h2 + .hint { margin: -.2rem 0 .8rem; }
 #app { display: grid; grid-template-columns: 270px minmax(0, 1fr); height: 100vh; }
 .side { background: var(--panel); border-right: 1px solid var(--line); padding: 1.1rem 1rem; display: flex; flex-direction: column; gap: 1.2rem; overflow-y: auto; }
 .brand { display: flex; align-items: center; justify-content: space-between; }
-.logo { font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em; }
-.logo::before { content: ""; display: inline-block; width: .6em; height: .6em; margin-right: .45em; border-radius: 50%; background: var(--accent); box-shadow: .5em 0 0 -.12em var(--green); }
+.logo { font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em; display: inline-flex; align-items: center; gap: .5em; }
+/* The app's icon, the same picture as on the desktop (a small copy of build/icon.png). */
+.logo::before { content: ""; width: 1.5em; height: 1.5em; border-radius: 24%; background: #000 url(icon.png) center / cover; box-shadow: 0 0 0 1px var(--line); }
 #status { font-size: .75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: .1rem .6rem; }
 .server { display: grid; gap: .5rem; }
 #project { font-weight: 600; }
