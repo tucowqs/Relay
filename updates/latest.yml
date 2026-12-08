@@ -1,8 +1,8 @@
-version: 1.0.3
+version: 1.0.4
 files:
-  - url: https://github.com/tucowqs/Relay/releases/download/v1.0.3/RelaySetup.exe
-    sha512: WfNLZXISXOo+zq7i4N0xcvhbJ3V8hQf5NA3yVViZYS+bd33+w8ADSQ9TPFFpz1BZZN9joabjtvEHdnORSM5gRQ==
-    size: 132843274
-path: https://github.com/tucowqs/Relay/releases/download/v1.0.3/RelaySetup.exe
-sha512: WfNLZXISXOo+zq7i4N0xcvhbJ3V8hQf5NA3yVViZYS+bd33+w8ADSQ9TPFFpz1BZZN9joabjtvEHdnORSM5gRQ==
-releaseDate: '2026-12-05T07:25:19.059Z'
+  - url: https://github.com/tucowqs/Relay/releases/download/v1.0.4/RelaySetup.exe
+    sha512: D2SKGr4GD6FL9ZGoJjRS1M/1/Rqtdp/keq6zGl5YHcMcz3c1EkuyLcVyJqvR9KxgcMQDtZM4hBywn2ABjKxTGg==
+    size: 132837574
+path: https://github.com/tucowqs/Relay/releases/download/v1.0.4/RelaySetup.exe
+sha512: D2SKGr4GD6FL9ZGoJjRS1M/1/Rqtdp/keq6zGl5YHcMcz3c1EkuyLcVyJqvR9KxgcMQDtZM4hBywn2ABjKxTGg==
+releaseDate: '2026-12-08T22:44:24.754Z'
