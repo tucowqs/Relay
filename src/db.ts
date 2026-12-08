@@ -60,5 +60,9 @@ export function openDb(file: string = process.env.HUB_DB || DEFAULT_DB): DB {
   if (!(db.pragma("table_info(messages)") as { name: string }[]).some((c) => c.name === "also_to")) {
     db.exec("ALTER TABLE messages ADD COLUMN also_to TEXT NOT NULL DEFAULT '[]'");
   }
+  // The name and picture a Claude chose for itself on this server (profile.ts). Its participant name stays its identity.
+  if (!(db.pragma("table_info(participants)") as { name: string }[]).some((c) => c.name === "claude_name")) {
+    db.exec("ALTER TABLE participants ADD COLUMN claude_name TEXT; ALTER TABLE participants ADD COLUMN claude_picture TEXT");
+  }
   return db;
 }

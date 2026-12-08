@@ -31,6 +31,7 @@ export const messageBody = z.strictObject({
   kind: z.enum(["note", "question", "answer"]).default("note"),
   file_id: fileId.optional(),
 });
+export const profileBody = z.strictObject({ project, claude_name: name, file_id: fileId.optional() });
 export const humanMessageBody = z.strictObject({
   project,
   to: recipients.nullish(),

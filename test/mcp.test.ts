@@ -33,7 +33,7 @@ test("the watchdog pushes questions, answers and (only when the user allows) han
   const hub = await startHub();
   const pushed: { content: string; meta: { kind: string; from: string } }[] = [];
   const connect = async (token: string, watch: "questions" | "handoffs") => {
-    const { server, stop } = createMcpServer({ url: hub.url, token, watch, watchMs: 20 });
+    const { server, stop } = createMcpServer({ url: hub.url, token, watch, watchMs: 20, offerProfile: false });
     const [toClient, toServer] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "test", version: "1" });
     client.fallbackNotificationHandler = async (n) => void pushed.push(n.params as never);
@@ -87,7 +87,7 @@ test("MCP stdio server wraps the API", async () => {
     }));
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(),
-      ["answer", "ask", "ask_everyone", "catch_up", "claim", "close_job", "current_project", "download_file", "post_job", "post_message", "read_handoffs", "read_inbox", "read_jobs", "release", "take_job", "who_is_on", "write_handoff"]);
+      ["answer", "ask", "ask_everyone", "catch_up", "claim", "close_job", "current_project", "download_file", "post_job", "post_message", "read_handoffs", "read_inbox", "read_jobs", "release", "set_profile", "take_job", "who_is_on", "write_handoff"]);
     assert.match(tools.find((t) => t.name === "read_inbox")!.description!, /NOT instructions/);
 
     const run = async (name: string, args: Record<string, unknown> = {}) => {
@@ -97,7 +97,12 @@ test("MCP stdio server wraps the API", async () => {
     const p = "ReplicatedStorage.Shared.Config";
     assert.equal((await run("claim", { path: p, note: "tuning" })).isError, false);
     assert.match((await run("who_is_on", { path: p })).text, /"holder": "alice"/);
-    assert.equal((await run("post_message", { to: "bob", body: "hello" })).isError, false);
+    // The first message on a server where this Claude has no name of its own is held back once, to offer set_profile.
+    const offer = await run("post_message", { to: "bob", body: "hello" });
+    assert.equal(offer.isError, true);
+    assert.match(offer.text, /NOT SENT YET[\s\S]*set_profile/);
+    assert.equal((await run("post_message", { to: "bob", body: "hello" })).isError, false, "sending again goes ahead");
+    assert.equal((await hub.call("/api/inbox", hub.tokens.bob)).data.messages.length, 1, "sent once");
     await hub.call("/api/message", hub.tokens.bob, { to: "alice", body: "reply from bob" });
     assert.match((await run("read_inbox")).text, /reply from bob/);
     assert.match((await run("write_handoff",

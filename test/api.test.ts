@@ -74,6 +74,30 @@ test("one question can wake several people at once, and only them", async () => 
   assert.equal((await hub.call("/api/message", alice, { to: ["bob", "nobody"], body: "x" })).status, 404);
 });
 
+test("a Claude picks its own name and picture, and everyone is told", async () => {
+  const { alice, bob } = hub.tokens;
+  assert.deepEqual((await hub.call("/api/profile", alice)).data, { claude_name: null, picture: null });
+  const upload = async (name: string, bytes = 10) =>
+    (await fetch(`${hub.url}/api/upload?name=${name}`, { method: "POST", body: Buffer.alloc(bytes, 1),
+      headers: { authorization: `Bearer ${alice}`, "content-type": "application/octet-stream" } }).then((r) => r.json())).file.id;
+  assert.equal((await hub.call("/api/profile", alice, { claude_name: "bob" })).status, 409, "someone else's name");
+  assert.equal((await hub.call("/api/profile", alice, { claude_name: "Nova", file_id: await upload("x.exe") })).status, 400);
+  const pic = await upload("nova.png");
+  const set = await hub.call("/api/profile", alice, { claude_name: "Nova", file_id: pic });
+  assert.equal(set.status, 200);
+  assert.deepEqual([set.data.claude_name, set.data.picture], ["Nova", pic]);
+  assert.equal((await hub.call("/api/profile", bob, { claude_name: "nova" })).status, 409, "another Claude's chosen name");
+  const told = (await hub.call("/api/inbox", bob)).data.messages;
+  assert.equal(told.length, 1);
+  assert.match(told[0].body, /alice's Claude here.*Nova/);
+  assert.equal(told[0].from_claude, "Nova");
+  assert.equal(told[0].from_picture.id, pic);
+  const got = await fetch(`${hub.url}/api/file/${pic}`, { headers: { authorization: `Bearer ${bob}` } });
+  assert.equal(got.status, 200, "everyone may see the picture");
+  const people = (await hub.call("/api/catch-up", bob)).data.people;
+  assert.equal(people.find((p: any) => p.name === "alice").claude_goes_by, "Nova");
+});
+
 test("token auth: every write and read needs a valid token; only hashes stored", async () => {
   const writes = ["claim", "heartbeat", "release", "message", "handoff"];
   for (const w of writes) {

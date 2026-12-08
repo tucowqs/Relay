@@ -16,7 +16,7 @@ test("a Claude attaches a file that only the recipient (and the dashboard) can d
   const dir = mkdtempSync(path.join(os.tmpdir(), "relay-test-"));
   const clients: Client[] = [];
   const connect = async (token: string) => {
-    const { server } = createMcpServer({ url: hub.url, token, watch: "off", downloads: path.join(dir, "in") });
+    const { server } = createMcpServer({ url: hub.url, token, watch: "off", offerProfile: false, downloads: path.join(dir, "in") });
     const [toClient, toServer] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "test", version: "1" });
     await Promise.all([server.connect(toServer), client.connect(toClient)]);

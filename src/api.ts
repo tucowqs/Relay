@@ -10,6 +10,7 @@ import { proof, proofId } from "./follow.js";
 import * as jobs from "./jobs.js";
 import { handoffsAfter, lastChange, lastHandoffId, readHandoffs, writeHandoff } from "./handoffs.js";
 import { lastMessageId, postMessage, readInbox, wakingMessages } from "./messages.js";
+import { getProfile, setProfile } from "./profile.js";
 import { findByToken, resolveProject, revokeParticipant, type Participant } from "./participants.js";
 import { redactDeep } from "./redact.js";
 import * as s from "./schemas.js";
@@ -191,13 +192,16 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
     const id = projectId(ctx, s.projectQuery.parse(req.query).project);
     const t = now();
     const { name } = db.prepare("SELECT name FROM projects WHERE id = ?").get(id) as { name: string };
-    const people = db.prepare("SELECT id, name FROM participants WHERE revoked_at IS NULL ORDER BY name").all() as { id: number; name: string }[];
+    const people = db.prepare("SELECT id, name, claude_name FROM participants WHERE revoked_at IS NULL ORDER BY name")
+      .all() as { id: number; name: string; claude_name: string | null }[];
     res.json({
       project: name,
       you: me.name,
+      your_claude_name: getProfile(db, me).claude_name,
       people: people.map((p) => {
         const seen = lastSeen.get(p.id);
-        return { name: p.name, seconds_since_seen: seen === undefined ? null : Math.floor((t - seen) / 1000) };
+        return { name: p.name, ...(p.claude_name ? { claude_goes_by: p.claude_name } : {}),
+          seconds_since_seen: seen === undefined ? null : Math.floor((t - seen) / 1000) };
       }),
       claims: claims.listClaims(db, id, t).map(({ path, holder, note, held_seconds }) => ({ path, holder, note, held_seconds })),
       jobs: jobs.listJobs(db, id, t).filter((j) => j.status !== "done"),
@@ -210,6 +214,14 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
     const me = bearer(req);
     const b = s.messageBody.parse(req.body);
     res.json({ id: postMessage(db, me, projectId(ctx, b.project), b.to, b.body, now(), b.kind, b.file_id) });
+  });
+
+  /** The name and picture this Claude chose for itself here; setting one tells everyone. */
+  router.get("/api/profile", (req, res) => void res.json(getProfile(db, bearer(req))));
+  router.post("/api/profile", (req, res) => {
+    const me = bearer(req);
+    const b = s.profileBody.parse(req.body);
+    res.json(setProfile(db, me, projectId(ctx, b.project), b.claude_name, b.file_id, now()));
   });
 
   uploadRoute(router, ctx, "/api/upload", (req) => `p:${bearer(req).id}`);

@@ -50,6 +50,19 @@ function avatar(name, bot = false, active = false) {
   return el("div", `avatar h${sum % 6}${bot ? " bot" : ""}${active ? " on" : ""}`, bot ? "" : name.slice(0, 1).toUpperCase());
 }
 
+/** The picture a Claude chose for itself; the Claude picture until it loads, or if it cannot. */
+function chosenAvatar(file) {
+  const node = el("div", "avatar bot");
+  const type = PICTURE[file.name.split(".").pop().toLowerCase()];
+  if (!type) return node;
+  if (!pictures.has(file.id)) {
+    pictures.set(file.id, loadPicture(file).then((bytes) => URL.createObjectURL(new Blob([bytes], { type }))));
+    pictures.get(file.id).catch(() => pictures.delete(file.id));
+  }
+  pictures.get(file.id).then((url) => { node.style.backgroundImage = `url("${url}")`; }, () => {});
+  return node;
+}
+
 const sizeText = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 const PICTURE = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
@@ -174,11 +187,12 @@ function renderMessages(state) {
     const li = el("li", "msg");
     const bubble = el("div", "bubble");
     const head = el("div");
-    head.append(el("span", "name", sender(m.from)));
+    // A Claude that picked its own name shows it, with whose Claude it is beside it.
+    head.append(el("span", "name", m.from_claude ? `${m.from_claude} · ${sender(m.from)}` : sender(m.from)));
     head.append(el("span", "meta", when(m.created_at)));
     bubble.append(head, messageBody(m));
     if (m.file) bubble.append(...[picture(m.file), attachment(m.file)].filter(Boolean));
-    li.append(avatar(bare(m.from), !isHuman(m.from)), bubble);
+    li.append(m.from_picture ? chosenAvatar(m.from_picture) : avatar(bare(m.from), !isHuman(m.from)), bubble);
     return li;
   }, "No messages yet. Say something to the team, or to one person's Claude.");
   if (drawn && atBottom) feed.scrollTop = feed.scrollHeight;

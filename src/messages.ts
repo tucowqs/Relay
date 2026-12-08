@@ -11,7 +11,9 @@ import { findByName, type Participant } from "./participants.js";
 export type MessageKind = "note" | "question" | "answer";
 export interface Attached { id: string; name: string; size: number }
 /** `to` is the first recipient; `also` holds the others when a message names several. */
-export interface Message { id: number; from: string; to: string | null; also?: string[]; body: string; kind: MessageKind; created_at: number; file?: Attached }
+export interface Message { id: number; from: string; to: string | null; also?: string[]; body: string; kind: MessageKind; created_at: number; file?: Attached;
+  /** The name and picture the sending Claude chose for itself (profile.ts). Never set on a person's message. */
+  from_claude?: string; from_picture?: Attached }
 export type To = string | string[] | null | undefined;
 
 /** Each question or answer spends other people's tokens, so one participant may send this many per window. */
@@ -20,13 +22,18 @@ export const WAKE_WINDOW_MS = 10 * 60 * 1000;
 
 const SELECT = `SELECT m.id, CASE WHEN m.human_name IS NULL THEN f.name ELSE m.human_name || ' (human)' END AS "from", t.name AS "to",
   (SELECT json_group_array(p.name) FROM json_each(m.also_to) j JOIN participants p ON p.id = j.value) AS also_json, m.body, m.kind, m.created_at,
-  a.id AS file_id, a.name AS file_name, a.size AS file_size
-  FROM messages m JOIN participants f ON f.id = m.from_id LEFT JOIN participants t ON t.id = m.to_id LEFT JOIN files a ON a.message_id = m.id`;
+  a.id AS file_id, a.name AS file_name, a.size AS file_size,
+  CASE WHEN m.human_name IS NULL THEN f.claude_name END AS from_claude, pf.id AS pic_id, pf.name AS pic_name, pf.size AS pic_size
+  FROM messages m JOIN participants f ON f.id = m.from_id LEFT JOIN participants t ON t.id = m.to_id LEFT JOIN files a ON a.message_id = m.id
+  LEFT JOIN files pf ON pf.id = f.claude_picture AND m.human_name IS NULL`;
 
-type Row = Message & { file_id: string | null; file_name: string; file_size: number; also_json: string | null };
-const toMessage = ({ file_id, file_name, file_size, also_json, ...m }: Row): Message => {
+type Row = Message & { file_id: string | null; file_name: string; file_size: number; also_json: string | null;
+  from_claude: string | null; pic_id: string | null; pic_name: string; pic_size: number };
+const toMessage = ({ file_id, file_name, file_size, also_json, from_claude, pic_id, pic_name, pic_size, ...m }: Row): Message => {
   const also = JSON.parse(also_json ?? "[]") as string[];
-  const out: Message = also.length ? { ...m, also } : m;
+  let out: Message = also.length ? { ...m, also } : m;
+  if (from_claude) out = { ...out, from_claude };
+  if (pic_id) out = { ...out, from_picture: { id: pic_id, name: pic_name, size: pic_size } };
   return file_id ? { ...out, file: { id: file_id, name: file_name, size: file_size } } : out;
 };
 
