@@ -10,23 +10,40 @@ import { findByName, type Participant } from "./participants.js";
  */
 export type MessageKind = "note" | "question" | "answer";
 export interface Attached { id: string; name: string; size: number }
-export interface Message { id: number; from: string; to: string | null; body: string; kind: MessageKind; created_at: number; file?: Attached }
+/** `to` is the first recipient; `also` holds the others when a message names several. */
+export interface Message { id: number; from: string; to: string | null; also?: string[]; body: string; kind: MessageKind; created_at: number; file?: Attached }
+export type To = string | string[] | null | undefined;
 
 /** Each question or answer spends other people's tokens, so one participant may send this many per window. */
 export const WAKE_LIMIT = 10;
 export const WAKE_WINDOW_MS = 10 * 60 * 1000;
 
-const SELECT = `SELECT m.id, CASE WHEN m.human_name IS NULL THEN f.name ELSE m.human_name || ' (human)' END AS "from", t.name AS "to", m.body, m.kind, m.created_at,
+const SELECT = `SELECT m.id, CASE WHEN m.human_name IS NULL THEN f.name ELSE m.human_name || ' (human)' END AS "from", t.name AS "to",
+  (SELECT json_group_array(p.name) FROM json_each(m.also_to) j JOIN participants p ON p.id = j.value) AS also_json, m.body, m.kind, m.created_at,
   a.id AS file_id, a.name AS file_name, a.size AS file_size
   FROM messages m JOIN participants f ON f.id = m.from_id LEFT JOIN participants t ON t.id = m.to_id LEFT JOIN files a ON a.message_id = m.id`;
 
-type Row = Message & { file_id: string | null; file_name: string; file_size: number };
-const toMessage = ({ file_id, file_name, file_size, ...m }: Row): Message =>
-  file_id ? { ...m, file: { id: file_id, name: file_name, size: file_size } } : m;
+type Row = Message & { file_id: string | null; file_name: string; file_size: number; also_json: string | null };
+const toMessage = ({ file_id, file_name, file_size, also_json, ...m }: Row): Message => {
+  const also = JSON.parse(also_json ?? "[]") as string[];
+  const out: Message = also.length ? { ...m, also } : m;
+  return file_id ? { ...out, file: { id: file_id, name: file_name, size: file_size } } : out;
+};
 
-export function postMessage(db: DB, me: Participant, projectId: number, to: string | null | undefined, body: string, now: number,
+/** SQL: the message is for @me (named first, named among the others, or sent to everyone). */
+const FOR_ME = "(m.to_id = @me OR m.to_id IS NULL OR EXISTS (SELECT 1 FROM json_each(m.also_to) WHERE value = @me))";
+
+/** Who a message goes to: [] = everyone. Each name once, in the order given. */
+function targetsOf(db: DB, to: To): Participant[] {
+  const names = (Array.isArray(to) ? to : to ? [to] : []).filter((n) => n.toLowerCase() !== "all");
+  const seen = new Set<number>();
+  return names.map((n) => findByName(db, n)).filter((p) => !seen.has(p.id) && (seen.add(p.id), true));
+}
+
+export function postMessage(db: DB, me: Participant, projectId: number, to: To, body: string, now: number,
   kind: MessageKind = "note", fileId?: string) {
-  const target = to && to.toLowerCase() !== "all" ? findByName(db, to) : null;
+  const targets = targetsOf(db, to);
+  const target = targets[0];
   if (kind === "answer" && !target) throw new HubError(400, "An answer goes to the person who asked: set \"to\"");
   if (kind !== "note") {
     const { n } = db.prepare("SELECT COUNT(*) n FROM messages WHERE from_id = ? AND kind != 'note' AND created_at > ?")
@@ -35,14 +52,18 @@ export function postMessage(db: DB, me: Participant, projectId: number, to: stri
   }
   return db.transaction(() => {
     const id = Number(
-      db.prepare("INSERT INTO messages (project_id, from_id, to_id, body, created_at, kind) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(projectId, me.id, target?.id ?? null, body, now, kind).lastInsertRowid,
+      db.prepare("INSERT INTO messages (project_id, from_id, to_id, also_to, body, created_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(projectId, me.id, target?.id ?? null, alsoIds(targets), body, now, kind).lastInsertRowid,
     );
     if (fileId) attachFile(db, `p:${me.id}`, fileId, id);
-    logEvent(db, projectId, "message", { id, from: me.name, to: target?.name ?? null }, now);
+    logEvent(db, projectId, "message", { id, from: me.name, ...eventTo(targets) }, now);
     return id;
   })();
 }
+
+const alsoIds = (targets: Participant[]) => JSON.stringify(targets.slice(1).map((t) => t.id));
+const eventTo = (targets: Participant[]) =>
+  targets.length > 1 ? { to: targets[0].name, also: targets.slice(1).map((t) => t.name) } : { to: targets[0]?.name ?? null };
 
 /**
  * Questions and answers for the caller that are newer than `after`. Nothing is marked read, so they also stay in the
@@ -52,7 +73,7 @@ export function wakingMessages(db: DB, me: Participant, projectId: number, after
   return (db
     .prepare(
       `${SELECT} WHERE m.project_id = @project AND m.id > @after AND (m.kind != 'note' OR @notes = 1) AND m.from_id != @me
-         AND (m.to_id = @me OR m.to_id IS NULL) ORDER BY m.id LIMIT 20`,
+         AND ${FOR_ME} ORDER BY m.id LIMIT 20`,
     )
     .all({ project: projectId, after, me: me.id, notes: notesToo ? 1 : 0 }) as Row[]).map(toMessage);
 }
@@ -64,18 +85,19 @@ export const lastMessageId = (db: DB, projectId: number) =>
  * A message typed by a person on the dashboard. All of them hang off one revoked placeholder row, so it never shows
  * as a participant and has no usable token; its name is not a valid participant name, so nobody can claim it.
  */
-export function postHumanMessage(db: DB, username: string, projectId: number, to: string | null | undefined, body: string, now: number,
+export function postHumanMessage(db: DB, username: string, projectId: number, to: To, body: string, now: number,
   fileId?: string, kind: MessageKind = "note") {
-  const target = to && to.toLowerCase() !== "all" ? findByName(db, to) : null;
+  const targets = targetsOf(db, to);
+  const target = targets[0];
   return db.transaction(() => {
     db.prepare("INSERT OR IGNORE INTO participants (name, token_hash, created_at, revoked_at) VALUES ('_human', '', 0, 0)").run();
     const { id: from } = db.prepare("SELECT id FROM participants WHERE name = '_human'").get() as { id: number };
     const id = Number(
-      db.prepare("INSERT INTO messages (project_id, from_id, to_id, body, created_at, human_name, kind) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .run(projectId, from, target?.id ?? null, body, now, username, kind).lastInsertRowid,
+      db.prepare("INSERT INTO messages (project_id, from_id, to_id, also_to, body, created_at, human_name, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(projectId, from, target?.id ?? null, alsoIds(targets), body, now, username, kind).lastInsertRowid,
     );
     if (fileId) attachFile(db, `h:${username}`, fileId, id);
-    logEvent(db, projectId, "message", { id, from: `${username} (human)`, to: target?.name ?? null }, now);
+    logEvent(db, projectId, "message", { id, from: `${username} (human)`, ...eventTo(targets) }, now);
     return id;
   })();
 }
@@ -107,7 +129,8 @@ export function readInbox(db: DB, me: Participant, projectId: number): Message[]
     const rows = db
       .prepare(
         `${SELECT} WHERE m.project_id = @project AND m.from_id != @me
-           AND (m.to_id = @me OR (m.to_id IS NULL AND m.created_at >= @joined))
+           AND (m.to_id = @me OR (m.to_id IS NULL AND m.created_at >= @joined)
+             OR EXISTS (SELECT 1 FROM json_each(m.also_to) WHERE value = @me))
            AND NOT EXISTS (SELECT 1 FROM json_each(m.read_by) WHERE value = @me)
          ORDER BY m.id LIMIT 100`,
       )

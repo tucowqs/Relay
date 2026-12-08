@@ -54,6 +54,26 @@ test("message delivery: direct and broadcast, delivered once", async () => {
   assert.equal((await hub.call("/api/message", alice, { to: "nobody", body: "x" })).status, 404);
 });
 
+test("one question can wake several people at once, and only them", async () => {
+  const { alice, bob } = hub.tokens;
+  const carol = addParticipant(hub.db, "carol", hub.clock.now);
+  const dave = addParticipant(hub.db, "dave", hub.clock.now);
+  const start = (await hub.call("/api/watch", bob)).data;
+  const cursors = `after_message=${start.last_message}&after_handoff=${start.last_handoff}`;
+  const sent = await hub.call("/api/message", alice, { to: ["bob", "carol", "bob"], body: "@bob @carol look", kind: "question" });
+  assert.equal(sent.status, 200);
+  for (const [who, token] of [["bob", bob], ["carol", carol]] as const) {
+    const got = (await hub.call(`/api/watch?${cursors}`, token)).data.messages;
+    assert.deepEqual(got.map((m: any) => [m.to, m.also, m.body]), [["bob", ["carol"], "@bob @carol look"]], who);
+  }
+  assert.equal((await hub.call(`/api/watch?${cursors}`, dave)).data.messages.length, 0, "not named, not woken");
+  assert.deepEqual((await hub.call("/api/inbox", dave)).data.messages, []);
+  assert.equal((await hub.call("/api/inbox", carol)).data.messages.length, 1);
+  assert.equal((await hub.call("/api/events", carol)).data.events.filter((e: any) => e.type === "message").length, 1);
+  assert.equal((await hub.call("/api/events", dave)).data.events.filter((e: any) => e.type === "message").length, 0);
+  assert.equal((await hub.call("/api/message", alice, { to: ["bob", "nobody"], body: "x" })).status, 404);
+});
+
 test("token auth: every write and read needs a valid token; only hashes stored", async () => {
   const writes = ["claim", "heartbeat", "release", "message", "handoff"];
   for (const w of writes) {

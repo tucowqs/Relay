@@ -52,7 +52,7 @@ export async function openSession(hub: Hub): Promise<string> {
 export const readDashboard = async (url: string, session: string) => json(await call(`${url}/api/state`, { Cookie: session }));
 
 /** A message typed by the person, sent under their own name. */
-export const sendMessage = async (url: string, session: string, message: { to?: string | null; body: string; file_id?: string }) =>
+export const sendMessage = async (url: string, session: string, message: { to?: string | string[] | null; body: string; file_id?: string }) =>
   json(await call(`${url}/api/human-message`, { Cookie: session }, message));
 
 /** What a person can change on the job board, under their own name. */

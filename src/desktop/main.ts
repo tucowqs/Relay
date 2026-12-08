@@ -291,7 +291,7 @@ const actions: Record<string, (arg: any) => unknown> = {
     }
   },
   async sendMessage(arg) {
-    const { file, ...message } = z.object({ to: z.string().nullish(), body: z.string(),
+    const { file, ...message } = z.object({ to: z.union([z.string(), z.array(z.string())]).nullish(), body: z.string(),
       file: z.object({ name: z.string().min(1).max(300), data: z.instanceof(Uint8Array) }).optional() }).parse(arg);
     if (file && file.data.length > MAX_FILE_BYTES) throw new Error("Files can be up to 50 MB");
     // A stand-in id lets a message that is only a file pass the check before it is uploaded.

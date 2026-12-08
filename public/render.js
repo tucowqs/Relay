@@ -184,11 +184,11 @@ function renderMessages(state) {
   if (drawn && atBottom) feed.scrollTop = feed.scrollHeight;
 }
 
-/** A message's text with each @mention marked. The recipient counts even after they have left. */
+/** A message's text with each @mention marked. Recipients count even after they have left. */
 function messageBody(m) {
   const node = el("div", "body");
   let done = 0;
-  for (const { name, at, end } of mentions(m.body, m.to ? [...people, m.to] : people)) {
+  for (const { name, at, end } of mentions(m.body, [...people, ...(m.to ? [m.to] : []), ...(m.also ?? [])])) {
     node.append(m.body.slice(done, at), el("span", "mention", `@${name}'s Claude`));
     done = end;
   }
@@ -418,7 +418,6 @@ function setUpCompose(send) {
     if (file && file.size > 50 * 1024 * 1024) return void (status.textContent = "Files can be up to 50 MB");
     const found = mentions(body);
     const names = [...new Set(found.map((f) => f.name))];
-    if (names.length > 1) return void (status.textContent = "@ one person per message");
     // A message that opens with a name nobody has is a typo, not something to send to everyone.
     if (!names.length && /^\s*@(?!(all|everyone)\b)/i.test(body)) return void (status.textContent = "Nobody here has that name");
     // A name typed by hand is sent the way a picked one is: it is their Claude being asked.
@@ -429,7 +428,7 @@ function setUpCompose(send) {
     status.textContent = file ? "Sending file..." : "";
     let error;
     try {
-      error = await send({ to: names[0] ?? null, body, file });
+      error = await send({ to: names.length > 1 ? names : names[0] ?? null, body, file });
     } catch (e) {
       error = e.message;
     }

@@ -58,7 +58,8 @@ export function readFile(db: DB, projectId: number | null, fileId: string, viewe
   const row = FILE_ID.test(fileId) ? db.prepare(
     `SELECT f.name FROM files f JOIN messages m ON m.id = f.message_id
        WHERE f.id = @id AND (@project IS NULL OR m.project_id = @project)
-         AND (@viewer IS NULL OR m.from_id = @viewer OR m.to_id = @viewer OR m.to_id IS NULL)`,
+         AND (@viewer IS NULL OR m.from_id = @viewer OR m.to_id = @viewer OR m.to_id IS NULL
+           OR EXISTS (SELECT 1 FROM json_each(m.also_to) WHERE value = @viewer))`,
   ).get({ id: fileId, project: projectId, viewer }) as { name: string } | undefined : undefined;
   if (!row) throw new HubError(404, "No such file");
   try {

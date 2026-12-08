@@ -22,16 +22,18 @@ const text = (max: number) => z.string().max(max);
 
 export const claimBody = z.strictObject({ project, path: studioPath, note: text(500).default(""), force: z.boolean().default(false) });
 export const pathBody = z.strictObject({ project, path: studioPath });
+/** One name, or several to @mention them all at once. */
+export const recipients = z.union([name, z.array(name).min(1).max(20)]);
 export const messageBody = z.strictObject({
   project,
-  to: name.nullish(), // omitted, null or "all" = everyone
+  to: recipients.nullish(), // omitted, null or "all" = everyone
   body: text(100_000).min(1),
   kind: z.enum(["note", "question", "answer"]).default("note"),
   file_id: fileId.optional(),
 });
 export const humanMessageBody = z.strictObject({
   project,
-  to: name.nullish(),
+  to: recipients.nullish(),
   body: z.string().trim().max(4_000),
   file_id: fileId.optional(),
 }).refine((m) => m.body || m.file_id, { message: "Write a message or attach a file", path: ["body"] });

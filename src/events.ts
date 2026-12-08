@@ -14,6 +14,7 @@ export function eventsSince(db: DB, projectId: number, since: number, viewer: st
   const last_id = rows.at(-1)?.id ?? since;
   const events = rows
     .map((r) => ({ ...r, payload: JSON.parse(r.payload) as Record<string, unknown> }))
-    .filter((e) => viewer === null || e.type !== "message" || !e.payload.to || e.payload.to === viewer || e.payload.from === viewer);
+    .filter((e) => viewer === null || e.type !== "message" || !e.payload.to || e.payload.to === viewer || e.payload.from === viewer ||
+      (Array.isArray(e.payload.also) && e.payload.also.includes(viewer)));
   return { events, last_id };
 }

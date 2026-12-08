@@ -3,7 +3,7 @@
  * the background run is told (desktop/standIn.ts starts it). An open session answers by itself at the end of its turn
  * (guard.ts), so a question is left alone for a while first.
  */
-export interface Asked { id: number; from: string; to: string | null; body: string; kind: string; created_at: number }
+export interface Asked { id: number; from: string; to: string | null; also?: string[]; body: string; kind: string; created_at: number }
 
 /** How long an open session gets to answer first. */
 export const WAIT_MS = 60_000;
@@ -19,7 +19,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export function unanswered(messages: Asked[], me: string, since: number, now: number): Asked[] {
   const lastWord = Math.max(0, ...messages.filter((m) => same(m.from, me)).map((m) => m.id));
   return messages.filter((m) => m.kind === "question" && m.id > since && m.id > lastWord && !same(m.from, me) &&
-    (m.to === null || same(m.to, me)) && now - m.created_at >= WAIT_MS && now - m.created_at <= STALE_MS);
+    (m.to === null || same(m.to, me) || !!m.also?.some((a) => same(a, me))) && now - m.created_at >= WAIT_MS && now - m.created_at <= STALE_MS);
 }
 
 /** The Relay tools the background run may use: it reads the server's notes and replies, and nothing else. */

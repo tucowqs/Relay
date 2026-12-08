@@ -56,5 +56,9 @@ export function openDb(file: string = process.env.HUB_DB || DEFAULT_DB): DB {
   if (!(db.pragma("table_info(messages)") as { name: string }[]).some((c) => c.name === "kind")) {
     db.exec("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'note'");
   }
+  // A message @mentioning several people: to_id is the first, the rest are here (a JSON array of participant ids).
+  if (!(db.pragma("table_info(messages)") as { name: string }[]).some((c) => c.name === "also_to")) {
+    db.exec("ALTER TABLE messages ADD COLUMN also_to TEXT NOT NULL DEFAULT '[]'");
+  }
   return db;
 }
