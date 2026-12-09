@@ -158,10 +158,19 @@ async function loadPicture(file) {
 /** Used by render.js for the job board. */
 async function boardAct(what, body) {
   try {
+    const { file, ...rest } = body; // an approval may carry a mockup image
+    if (file) {
+      const up = await fetch(`/api/human-upload?name=${encodeURIComponent(file.name)}`,
+        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+      if (up.status === 401) return showLogin(), "Log in first";
+      const reply = await up.json().catch(() => ({}));
+      if (!up.ok) return reply.error ?? "The image was not uploaded";
+      rest.file_id = reply.file.id;
+    }
     const res = await fetch(`/api/human-${what}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ project: $("project").value, ...body }),
+      body: JSON.stringify({ project: $("project").value, ...rest }),
     });
     if (res.status === 401) return showLogin(), "Log in first";
     if (!res.ok) return (await res.json().catch(() => ({}))).error ?? "That did not work";

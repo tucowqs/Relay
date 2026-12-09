@@ -68,7 +68,7 @@ label.check input { margin-top: .25rem; flex: none; }
 .person .who div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person button { padding: .15rem .5rem; font-size: .78rem; }
 .avatar { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; font-size: .85rem; color: #fff; background: var(--hue, var(--muted)); position: relative; }
-.avatar.bot { border-radius: 8px; background: url(claude.png) center / cover; }
+.avatar.bot { border-radius: 50%; background: url(claude.png) center / cover; }
 .avatar.on::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--green); border: 2px solid var(--panel); }
 .h0 { --hue: #5b7cfa; } .h1 { --hue: #d9658f; } .h2 { --hue: #2aa58a; } .h3 { --hue: #c98a2b; } .h4 { --hue: #8a6de9; } .h5 { --hue: #3d9bd9; }
 
@@ -152,3 +152,16 @@ details.new form button { justify-self: start; }
 .lightbox::backdrop { background: rgb(0 0 0 / .55); backdrop-filter: blur(10px); }
 .lightbox img { display: block; width: auto; height: auto; min-width: min(50vw, 480px); max-width: 92vw; max-height: 90vh; object-fit: contain; border-radius: 10px; animation: enlarge .18s ease-out; }
 @keyframes enlarge { from { transform: scale(.7); opacity: 0; } }
+
+/* What each Claude says it is doing, in the sidebar apart from the chat */
+#statuses-panel { margin-bottom: 1rem; }
+.status { display: flex; align-items: flex-start; gap: .6rem; padding: .3rem 0; }
+.status .who { flex: 1; min-width: 0; }
+.status .who div:first-child { font-size: .78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status .line { overflow-wrap: anywhere; }
+
+/* Approvals, and cards held by someone who is gone */
+.tag.approved { background: color-mix(in srgb, var(--green) 18%, transparent); color: var(--green); }
+.card-item.stale { border-color: var(--amber); }
+.stale-note { margin-top: .4rem; color: var(--amber); font-size: .85rem; font-weight: 500; }
+details.new input[type="file"] { padding: .3rem; }

@@ -56,7 +56,7 @@ export const sendMessage = async (url: string, session: string, message: { to?: 
   json(await call(`${url}/api/human-message`, { Cookie: session }, message));
 
 /** What a person can change on the job board, under their own name. */
-export const BOARD_ACTS = ["job", "job/take", "job/close"] as const;
+export const BOARD_ACTS = ["job", "job/take", "job/close", "job/reassign", "approval"] as const;
 export const boardAct = async (url: string, session: string, what: (typeof BOARD_ACTS)[number], body: object) =>
   json(await call(`${url}/api/human-${what}`, { Cookie: session }, body));
 

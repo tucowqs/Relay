@@ -22,6 +22,7 @@
         <select id="project" aria-label="Project"></select>
         <button id="join-code" type="button" title="Click to copy" hidden></button>
       </div>
+      <div id="statuses-panel" hidden><h2>What's going on</h2><ul id="statuses"></ul></div>
       <div class="grow"><h2>People</h2><ul id="participants"></ul></div>
       <div class="foot"><button id="logout" type="button">Log out</button></div>
     </aside>
@@ -32,6 +33,7 @@
         <button type="button" role="tab" data-tab="jobs">Job board <span class="badge" id="badge-jobs"></span></button>
         <button type="button" role="tab" data-tab="scripts">Scripts <span class="badge" id="badge-scripts"></span></button>
         <button type="button" role="tab" data-tab="handoffs">Handoffs <span class="badge" id="badge-handoffs"></span></button>
+        <button type="button" role="tab" data-tab="approvals">Approvals <span class="badge" id="badge-approvals"></span></button>
       </nav>
       <p id="board-status" role="status"></p>
 
@@ -77,6 +79,22 @@
       </div></section>
 
       <section class="pane" data-pane="handoffs" hidden><div class="inner"><div id="handoffs"></div></div></section>
+
+      <section class="pane" data-pane="approvals" hidden><div class="inner">
+        <details class="new">
+          <summary>Record an approval</summary>
+          <form id="post-approval">
+            <input id="approval-title" required maxlength="120" placeholder="What was approved (e.g. Shop mockup v2)" aria-label="What was approved">
+            <input id="approval-by" required maxlength="80" placeholder="Who approved it" aria-label="Who approved it">
+            <textarea id="approval-note" rows="2" maxlength="500" placeholder="Note (optional)" aria-label="Note"></textarea>
+            <label class="hint">Mockup image (optional) <input id="approval-file" type="file" accept="image/*"></label>
+            <button>Save approval</button>
+          </form>
+        </details>
+        <h2>Approved</h2>
+        <p class="hint">A record of what an owner signed off: the mockup, who approved it and when. Claudes add these too.</p>
+        <ul id="approvals"></ul>
+      </div></section>
       </div>
     </div>
   </div>

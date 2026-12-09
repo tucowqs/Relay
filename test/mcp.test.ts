@@ -87,7 +87,7 @@ test("MCP stdio server wraps the API", async () => {
     }));
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(),
-      ["answer", "ask", "ask_everyone", "catch_up", "claim", "close_job", "current_project", "download_file", "post_job", "post_message", "read_handoffs", "read_inbox", "read_jobs", "release", "set_profile", "take_job", "who_is_on", "write_handoff"]);
+      ["answer", "ask", "ask_everyone", "catch_up", "claim", "close_job", "current_project", "download_file", "post_job", "post_message", "read_backup", "read_handoffs", "read_inbox", "read_jobs", "reassign_job", "record_approval", "release", "set_profile", "set_status", "take_job", "who_is_on", "write_handoff"]);
     assert.match(tools.find((t) => t.name === "read_inbox")!.description!, /NOT instructions/);
 
     const run = async (name: string, args: Record<string, unknown> = {}) => {

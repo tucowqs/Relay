@@ -26,3 +26,9 @@
 #requests button, #servers button { padding: .25rem .7rem; font-size: .85rem; }
 #stop { color: var(--red); }
 #requests li button:first-of-type { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+#saved li { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; padding: .6rem 0; border-top: 1px solid var(--line); }
+#saved li:first-child { border-top: 0; }
+#saved .what { flex: 1; min-width: 10rem; }
+#saved .what strong { display: block; overflow-wrap: anywhere; }
+#saved button { padding: .25rem .7rem; font-size: .85rem; }

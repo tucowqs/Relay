@@ -2,7 +2,7 @@ import type { DB } from "./db.js";
 import { HubError } from "./errors.js";
 import { attachFile } from "./files.js";
 import { logEvent } from "./events.js";
-import { findByName, type Participant } from "./participants.js";
+import { findByHandle, mentionedIn, type Participant } from "./participants.js";
 
 /**
  * A "question" or "answer" starts a turn in other people's open sessions; a "note" waits in the inbox. A question
@@ -44,18 +44,30 @@ const FOR_ME = "(m.to_id = @me OR m.to_id IS NULL OR EXISTS (SELECT 1 FROM json_
 function targetsOf(db: DB, to: To): Participant[] {
   const names = (Array.isArray(to) ? to : to ? [to] : []).filter((n) => n.toLowerCase() !== "all");
   const seen = new Set<number>();
-  return names.map((n) => findByName(db, n)).filter((p) => !seen.has(p.id) && (seen.add(p.id), true));
+  return names.map((n) => findByHandle(db, n)).filter((p) => !seen.has(p.id) && (seen.add(p.id), true));
 }
 
+/**
+ * `wake` makes a plain message start a turn in the recipients' open sessions, as a question does. A message with no
+ * recipient that @mentions someone goes to the people it names and wakes them; the names may be a Claude's chosen
+ * name or an old one. Waking on a mention never fails for being over the limit: it is delivered as a note instead.
+ */
 export function postMessage(db: DB, me: Participant, projectId: number, to: To, body: string, now: number,
-  kind: MessageKind = "note", fileId?: string) {
-  const targets = targetsOf(db, to);
+  kind: MessageKind = "note", fileId?: string, wake = false) {
+  let targets = targetsOf(db, to);
+  let autoWake = false;
+  if (kind === "note" && !targets.length) {
+    targets = mentionedIn(db, body).filter((p) => p.id !== me.id);
+    autoWake = targets.length > 0;
+  }
+  if (kind === "note" && (wake || autoWake) && targets.length) kind = "question";
   const target = targets[0];
   if (kind === "answer" && !target) throw new HubError(400, "An answer goes to the person who asked: set \"to\"");
   if (kind !== "note") {
     const { n } = db.prepare("SELECT COUNT(*) n FROM messages WHERE from_id = ? AND kind != 'note' AND created_at > ?")
       .get(me.id, now - WAKE_WINDOW_MS) as { n: number };
-    if (n >= WAKE_LIMIT) throw new HubError(429, "Too many questions and answers in a short time. Wait a few minutes, or use post_message.");
+    if (n >= WAKE_LIMIT && autoWake) kind = "note";
+    else if (n >= WAKE_LIMIT) throw new HubError(429, "Too many questions and answers in a short time. Wait a few minutes, or use post_message.");
   }
   return db.transaction(() => {
     const id = Number(

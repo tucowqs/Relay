@@ -27,7 +27,9 @@ test("join: approval, one-time token, dashboard session, rate limit", async () =
     assert.deepEqual((await check(a)).data, { status: "pending" });
     assert.equal((await check(a, "wrong")).status, 404);
     join.decide(join.pending()[0]!.id, true);
-    assert.deepEqual((await check(a)).data, { status: "approved", token: "token-for-carol", project: "game" });
+    const { member_key, ...approved } = (await check(a)).data;
+    assert.deepEqual(approved, { status: "approved", token: "token-for-carol", project: "game" });
+    assert.match(member_key, /^[\w-]{20,100}$/, "the app is given a key to come back without asking");
     assert.equal((await check(a)).status, 404);
 
     const b = (await ask("dave")).data;

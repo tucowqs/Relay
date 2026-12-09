@@ -29,6 +29,8 @@ export const messageBody = z.strictObject({
   to: recipients.nullish(), // omitted, null or "all" = everyone
   body: text(100_000).min(1),
   kind: z.enum(["note", "question", "answer"]).default("note"),
+  /** A plain message that starts a turn in the recipients' open sessions, like a question. */
+  wake: z.boolean().default(false),
   file_id: fileId.optional(),
 });
 export const profileBody = z.strictObject({ project, claude_name: name, file_id: fileId.optional() });
@@ -38,13 +40,26 @@ export const humanMessageBody = z.strictObject({
   body: z.string().trim().max(4_000),
   file_id: fileId.optional(),
 }).refine((m) => m.body || m.file_id, { message: "Write a message or attach a file", path: ["body"] });
+export const scriptBackup = z.strictObject({ path: studioPath, source: z.string().max(1_000_000) });
 export const handoffBody = z.strictObject({
   project,
   summary: text(5_000).min(1),
   changed_paths: z.array(studioPath).max(200),
   unfinished: text(5_000),
   verify_in_studio: text(5_000),
+  /** The full source of scripts changed, kept by the hub as a backup. */
+  scripts: z.array(scriptBackup).max(50).default([]),
 });
+export const statusBody = z.strictObject({ project, text: z.string().max(400) });
+export const approvalBody = z.strictObject({
+  project,
+  title: z.string().trim().min(1).max(120),
+  approved_by: z.string().trim().min(1).max(80),
+  note: z.string().trim().max(500).default(""),
+  file_id: fileId.optional(),
+});
+export const reassignBody = z.strictObject({ project, id: z.number().int().positive(), to: name.nullable() });
+export const backupQuery = z.object({ project, path: studioPath.optional(), back: z.coerce.number().int().min(0).max(20).default(0) });
 
 const id = z.number().int().positive();
 export const jobBody = z.strictObject({

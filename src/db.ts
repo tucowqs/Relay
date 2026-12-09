@@ -64,5 +64,29 @@ export function openDb(file: string = process.env.HUB_DB || DEFAULT_DB): DB {
   if (!(db.pragma("table_info(participants)") as { name: string }[]).some((c) => c.name === "claude_name")) {
     db.exec("ALTER TABLE participants ADD COLUMN claude_name TEXT; ALTER TABLE participants ADD COLUMN claude_picture TEXT");
   }
+  const has = (table: string, column: string) => (db.pragma(`table_info(${table})`) as { name: string }[]).some((c) => c.name === column);
+  // name_aliases: names a Claude went by before, which still reach it when @mentioned.
+  // members: approved people. a person who was let in once is not asked about again while the server stays the same, and they
+  // are recognised by a key only their app holds (join.ts), never by the name alone.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS name_aliases (participant_id INTEGER NOT NULL REFERENCES participants(id), alias TEXT NOT NULL COLLATE NOCASE,
+      PRIMARY KEY (participant_id, alias));
+    CREATE TABLE IF NOT EXISTS members (name TEXT PRIMARY KEY COLLATE NOCASE, key_hash TEXT NOT NULL, approved_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS status_lines (
+      participant_id INTEGER PRIMARY KEY REFERENCES participants(id), project_id INTEGER NOT NULL REFERENCES projects(id),
+      text TEXT NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS approvals (
+      id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id), title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+      approved_by TEXT NOT NULL, recorded_by TEXT NOT NULL, message_id INTEGER REFERENCES messages(id), created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS script_backups (
+      id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id), path TEXT NOT NULL, source TEXT NOT NULL,
+      by_name TEXT NOT NULL, handoff_id INTEGER, created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS script_backups_path ON script_backups (project_id, path, id);
+    CREATE TABLE IF NOT EXISTS file_blobs (id TEXT PRIMARY KEY REFERENCES files(id), data BLOB NOT NULL);
+  `);
+  // When a card was taken, so one held by somebody who went quiet can be shown as stale.
+  if (!has("jobs", "taken_at")) db.exec("ALTER TABLE jobs ADD COLUMN taken_at INTEGER");
+  // When a participant last called catch_up, for the "since you were last here" digest.
+  if (!has("participants", "last_catchup")) db.exec("ALTER TABLE participants ADD COLUMN last_catchup INTEGER");
   return db;
 }

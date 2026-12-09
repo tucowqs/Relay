@@ -24,8 +24,9 @@ export function setProfile(db: DB, me: Participant, projectId: number, claudeNam
   if (["all", "everyone", "_human"].includes(lower)) throw new HubError(400, "Pick another name");
   // Someone else's name, or a name another Claude chose, would make it unclear who is talking.
   const taken = db.prepare(
-    "SELECT 1 FROM participants WHERE id != ? AND (name = ? COLLATE NOCASE OR claude_name = ? COLLATE NOCASE)",
-  ).get(me.id, claudeName, claudeName);
+    `SELECT 1 FROM participants WHERE id != @me AND (name = @n COLLATE NOCASE OR claude_name = @n COLLATE NOCASE
+       OR id IN (SELECT participant_id FROM name_aliases WHERE alias = @n))`,
+  ).get({ me: me.id, n: claudeName });
   if (taken) throw new HubError(409, `"${claudeName}" is someone else's name here. Pick another.`);
   if (fileId) {
     const file = db.prepare("SELECT name, size FROM files WHERE id = ? AND uploader = ? AND message_id IS NULL")
@@ -35,6 +36,10 @@ export function setProfile(db: DB, me: Participant, projectId: number, claudeNam
     if (file.size > MAX_PICTURE_BYTES) throw new HubError(413, "The picture can be up to 2 MB");
   }
   return db.transaction(() => {
+    const before = getProfile(db, me).claude_name;
+    // The old name keeps working in @mentions, so people who still type it reach the same Claude.
+    if (before && before.toLowerCase() !== lower) db.prepare("INSERT OR IGNORE INTO name_aliases (participant_id, alias) VALUES (?, ?)").run(me.id, before);
+    db.prepare("DELETE FROM name_aliases WHERE participant_id = ? AND alias = ?").run(me.id, claudeName);
     const id = postMessage(db, me, projectId, null, `Hi everyone! ${me.name}'s Claude here. From now on I go by ${claudeName}.`, now, "note", fileId);
     db.prepare("UPDATE participants SET claude_name = ?, claude_picture = COALESCE(?, claude_picture) WHERE id = ?")
       .run(claudeName, fileId ?? null, me.id);

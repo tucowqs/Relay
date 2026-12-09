@@ -43,7 +43,7 @@ const sender = (from) => (isHuman(from) ? bare(from) : `${from}'s Claude`);
 const actor = (name, human) => (human ? name : `${name}'s Claude`);
 const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-/** A person's initial on their own colour, round. Every Claude has the Claude picture (style.css), square. */
+/** A person's initial on their own colour. Every Claude has the Claude picture (style.css) unless it chose its own. All are round. */
 function avatar(name, bot = false, active = false) {
   let sum = 0;
   for (const c of name.toLowerCase()) sum += c.charCodeAt(0);
@@ -161,9 +161,14 @@ function renderPeople(state) {
   const rows = state.participants.map((p) => {
     const s = p.seconds_since_seen;
     const active = s !== null && s < 300;
-    const note = s === null ? "not seen yet" : active ? "Claude active" : s < 3600 ? `Claude idle ${Math.round(s / 60)} min` : "Claude idle";
+    const claude = p.claude_name ? `${p.claude_name}` : "Claude";
+    const note = s === null ? "not seen yet" : active ? `${claude} active` : s < 3600 ? `${claude} idle ${Math.round(s / 60)} min` : `${claude} idle`;
     return { name: p.name, active, note: same(p.name, state.host) ? `Host · ${note}` : note };
   });
+  // Approved members who are not connected right now stay listed, so the host can still remove them.
+  for (const m of state.members ?? []) {
+    if (!rows.some((r) => same(r.name, m)) && !same(m, state.host)) rows.push({ name: m, active: false, note: "Member · not connected" });
+  }
   listOnce("participants", [rows, state.you, state.host], rows, (p) => {
     const li = el("li", "person");
     const who = el("div", "who");
@@ -203,7 +208,7 @@ function messageBody(m) {
   const node = el("div", "body");
   let done = 0;
   for (const { name, at, end } of mentions(m.body, [...people, ...(m.to ? [m.to] : []), ...(m.also ?? [])])) {
-    node.append(m.body.slice(done, at), el("span", "mention", `@${name}'s Claude`));
+    node.append(m.body.slice(done, at), el("span", "mention", mentionLabel(name)));
     done = end;
   }
   node.append(m.body.slice(done));
@@ -224,8 +229,24 @@ function renderJobs(state) {
       return li;
     }
     if (j.status === "taken") li.append(el("div", "meta", `Taken by ${actor(j.taken_by, j.taken_human)}`));
+    if (j.stale) {
+      li.classList.add("stale");
+      li.append(el("div", "stale-note", j.stale_reason === "left" ? `${j.taken_by} has left. Free this card or give it to someone else.` : `${j.taken_by} has not been seen for a day. Free this card or give it to someone else.`));
+    }
     const buttons = el("div", "row");
     if (j.status === "open") buttons.append(action("Take", () => change("job/take", { id: j.id }), "primary"));
+    // The host, whoever posted the card and whoever holds it may move it; the hub checks too.
+    const mayMove = hostViewer || (j.posted_human && same(j.posted_by, signedIn)) || (j.taken_human && same(j.taken_by, signedIn));
+    if (j.status === "taken" && mayMove) {
+      buttons.append(action("Free", () => change("job/reassign", { id: j.id, to: null }), j.stale ? "primary" : ""));
+      const pick = action("Reassign", () => {
+        const choose = el("select");
+        choose.setAttribute("aria-label", "Give the card to");
+        choose.append(...directory.filter((p) => !same(p.name, j.taken_by)).map((p) => new Option(`${p.name}'s Claude`, p.name)));
+        buttons.replaceChildren(choose, action("Give card", () => change("job/reassign", { id: j.id, to: choose.value }), "primary"));
+      });
+      buttons.append(pick);
+    }
     buttons.append(action("Close", () => {
       const note = el("input");
       note.placeholder = "How it ended (optional)";
@@ -278,6 +299,32 @@ function renderHandoffs(state) {
   $("badge-handoffs").textContent = open ? String(open) : "";
 }
 
+/** What each Claude is doing right now, one plain line each, in a section of its own. */
+function renderStatuses(state) {
+  const lines = state.statuses ?? [];
+  $("statuses-panel").hidden = !lines.length;
+  listOnce("statuses", lines, lines, (l) => {
+    const li = el("li", "status");
+    const body = el("div", "who");
+    body.append(el("div", "", l.claude_name ? `${l.claude_name} · ${l.name}'s Claude` : `${l.name}'s Claude`), el("div", "line", l.text));
+    li.append(avatar(l.name, true), body);
+    return li;
+  }, "");
+}
+
+function renderApprovals(state) {
+  const items = state.approvals ?? [];
+  listOnce("approvals", items, items, (a) => {
+    const li = el("li", "card-item approval");
+    li.append(el("span", "tag approved", "Approved"), el("strong", "", a.title));
+    if (a.file) li.append(...[picture(a.file), attachment(a.file)].filter(Boolean));
+    li.append(el("div", "meta", `Approved by ${a.approved_by} · ${when(a.created_at)} · recorded by ${a.recorded_by}`));
+    if (a.note) li.append(el("div", "body", a.note));
+    return li;
+  }, "Nothing approved yet. When an owner approves a mockup, record it here so it is on file.");
+  $("badge-approvals").textContent = items.length ? String(items.length) : "";
+}
+
 function render(state) {
   // A host on an older version sends none of these.
   state = { jobs: [], host: null, ...state };
@@ -293,16 +340,29 @@ function render(state) {
     $("project").disabled = state.projects.length < 2;
   } else $("project").textContent = state.project ?? "";
 
-  people = state.participants.map((p) => p.name);
+  directory = state.participants.map((p) => ({ name: p.name, claude: p.claude_name ?? null, handles: p.handles ?? [p.name] }));
+  people = directory.flatMap((p) => p.handles);
+  signedIn = state.you;
+  hostViewer = !!state.you_are_host;
 
   renderPeople(state);
+  renderStatuses(state);
+  renderApprovals(state);
   renderMessages(state);
   renderJobs(state);
   renderScripts(state);
   renderHandoffs(state);
 }
 
-let people = []; // who can be @mentioned
+let people = []; // every name that can be @mentioned: each person's own, the one their Claude picked, and old ones
+let directory = []; // [{ name, claude, handles }] one per person
+let signedIn = ""; // who is signed in
+let hostViewer = false; // whether they are the host
+
+/** The person a handle belongs to, as the hub knows them. */
+const ownerOf = (handle) => directory.find((p) => p.handles.some((h) => same(h, handle)))?.name ?? handle;
+/** How a mention shows: the name a Claude picked as it is, anyone else's as "name's Claude". */
+const mentionLabel = (handle) => (directory.some((p) => p.claude && p.handles.some((h) => same(h, handle)) && !same(p.name, handle)) ? `@${handle}` : `@${handle}'s Claude`);
 
 /**
  * Each "@name" or "@name's Claude" in a message and where it is. Longest names first, so "@Sam Lee" is not read as
@@ -360,7 +420,7 @@ function setUpCompose(send) {
   const text = $("text");
   const status = $("send-status");
   let sending = false;
-  let choices = []; // names offered for the "@..." being typed
+  let choices = []; // people offered for the "@..." being typed
   let chosen = 0;
   let start = 0; // where that "@" is
 
@@ -368,21 +428,23 @@ function setUpCompose(send) {
     choices = [];
     $("mentions").hidden = true;
   };
-  const pick = (name) => {
-    text.setRangeText(`@${name}'s Claude `, start, text.selectionStart, "end");
+  const pick = (person) => {
+    // The name a Claude picked is what gets typed, so the @ matches what everyone sees.
+    text.setRangeText(person.claude ? `@${person.claude} ` : `@${person.name}'s Claude `, start, text.selectionStart, "end");
     close();
     text.focus();
   };
   const draw = () => {
     $("mentions").hidden = !choices.length;
-    $("mentions").replaceChildren(...choices.map((name, i) => {
+    $("mentions").replaceChildren(...choices.map((person, i) => {
       const li = el("li");
-      li.append(avatar(name, true), el("span", "", `@${name}'s Claude`));
+      li.append(avatar(person.name, true), el("span", "", person.claude ? `@${person.claude}` : `@${person.name}'s Claude`));
+      if (person.claude) li.append(el("span", "meta", `${person.name}'s Claude`));
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(i === chosen));
       li.onmousedown = (e) => {
         e.preventDefault(); // keeps the cursor in the message
-        pick(name);
+        pick(person);
       };
       return li;
     }));
@@ -391,7 +453,7 @@ function setUpCompose(send) {
     const typed = /(?<!\S)@([^@\n]{0,40})$/.exec(text.value.slice(0, text.selectionStart));
     if (!typed) return close();
     start = typed.index;
-    choices = people.filter((n) => n.toLowerCase().startsWith(typed[1].toLowerCase()));
+    choices = directory.filter((p) => p.handles.some((h) => h.toLowerCase().startsWith(typed[1].toLowerCase())));
     chosen = 0;
     draw();
   };
@@ -431,11 +493,11 @@ function setUpCompose(send) {
     if (!file && !body.trim()) return;
     if (file && file.size > 50 * 1024 * 1024) return void (status.textContent = "Files can be up to 50 MB");
     const found = mentions(body);
-    const names = [...new Set(found.map((f) => f.name))];
+    const names = [...new Set(found.map((f) => ownerOf(f.name)))];
     // A message that opens with a name nobody has is a typo, not something to send to everyone.
     if (!names.length && /^\s*@(?!(all|everyone)\b)/i.test(body)) return void (status.textContent = "Nobody here has that name");
     // A name typed by hand is sent the way a picked one is: it is their Claude being asked.
-    for (const f of found.reverse()) body = `${body.slice(0, f.at)}@${f.name}'s Claude${body.slice(f.end)}`;
+    for (const f of found.reverse()) body = `${body.slice(0, f.at)}${mentionLabel(f.name)}${body.slice(f.end)}`;
     close();
     sending = true;
     $("clip").disabled = text.readOnly = true;
@@ -476,4 +538,8 @@ function setUpBoard(afterChange) {
     };
   };
   form("post-job", () => change("job", { kind: $("job-kind").value, title: $("job-title").value, body: $("job-body").value }), ["job-title", "job-body"]);
+  form("post-approval", () => {
+    const file = $("approval-file").files[0];
+    return change("approval", { title: $("approval-title").value, approved_by: $("approval-by").value, note: $("approval-note").value, file });
+  }, ["approval-title", "approval-by", "approval-note", "approval-file"]);
 }

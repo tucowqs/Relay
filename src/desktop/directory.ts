@@ -61,9 +61,10 @@ export async function whenReachable<T>(work: () => Promise<T>, tries = 20, waitM
   }
 }
 
-export const requestJoin = async (url: string, username: string) =>
+/** `memberKey` is the one the host's hub gave this app when it was approved, so it is let straight back in. */
+export const requestJoin = async (url: string, username: string, memberKey?: string) =>
   z.object({ id: z.string().regex(/^[\w-]{1,40}$/), secret: z.string().regex(/^[\w-]{20,100}$/) })
-    .parse(await whenReachable(() => post(`${tunnelUrl.parse(url)}/api/join`, { username })));
+    .parse(await whenReachable(() => post(`${tunnelUrl.parse(url)}/api/join`, memberKey ? { username, member_key: memberKey } : { username })));
 
 export const joinStatus = (url: string, id: string, secret: string) =>
   request(`${tunnelUrl.parse(url)}/api/join/${id}`, { headers: { "x-join-secret": secret } });

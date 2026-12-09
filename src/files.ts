@@ -7,10 +7,14 @@ import { HubError } from "./errors.js";
 import { FILE_ID, MAX_FILE_BYTES, safeName } from "./fileNames.js";
 
 /**
- * Attached files. Their bytes live in a folder beside the database, not in it: friends' apps copy the whole database
- * after every change, and copy each file only once (takeover.ts).
+ * Attached files. Their bytes live in a folder beside the database: friends' apps copy the whole database after every
+ * change, and copy each file only once (takeover.ts). A small file (a mockup, a picture) is also kept inside the
+ * database, up to a total, so it travels with the database when a friend takes over hosting and is still there if the
+ * folder is not, as after a restart on another computer.
  */
 export const MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+export const EMBED_MAX_BYTES = 8 * 1024 * 1024;
+export const EMBED_TOTAL_BYTES = 96 * 1024 * 1024;
 const UNSENT_MS = 60 * 60 * 1000;
 
 export const filesDir = (dbFile: string) => `${dbFile}.files`;
@@ -32,6 +36,7 @@ export function saveFile(db: DB, uploader: string, name: string, data: Buffer, n
   const unsent = db.prepare("SELECT id FROM files WHERE message_id IS NULL AND created_at < ?").all(now - UNSENT_MS) as { id: string }[];
   for (const { id } of unsent) {
     rmSync(path.join(dir, id), { force: true });
+    db.prepare("DELETE FROM file_blobs WHERE id = ?").run(id);
     db.prepare("DELETE FROM files WHERE id = ?").run(id);
   }
   const { total } = db.prepare("SELECT COALESCE(SUM(size), 0) total FROM files").get() as { total: number };
@@ -41,6 +46,10 @@ export function saveFile(db: DB, uploader: string, name: string, data: Buffer, n
   writeFileSync(path.join(dir, file.id), data);
   db.prepare("INSERT INTO files (id, uploader, name, size, created_at) VALUES (?, ?, ?, ?, ?)")
     .run(file.id, uploader, file.name, file.size, now);
+  const { embedded } = db.prepare("SELECT COALESCE(SUM(LENGTH(data)), 0) embedded FROM file_blobs").get() as { embedded: number };
+  if (data.length <= EMBED_MAX_BYTES && embedded + data.length <= EMBED_TOTAL_BYTES) {
+    db.prepare("INSERT INTO file_blobs (id, data) VALUES (?, ?)").run(file.id, data);
+  }
   return file;
 }
 
@@ -65,6 +74,14 @@ export function readFile(db: DB, projectId: number | null, fileId: string, viewe
   try {
     return { name: row.name, data: readFileSync(path.join(dirOf(db), fileId)) };
   } catch {
+    const kept = db.prepare("SELECT data FROM file_blobs WHERE id = ?").get(fileId) as { data: Buffer } | undefined;
+    if (kept) {
+      try { // put the folder's copy back, so the next read and a standby's copy find it there
+        mkdirSync(dirOf(db), { recursive: true });
+        writeFileSync(path.join(dirOf(db), fileId), kept.data);
+      } catch { /* reading still works from the database */ }
+      return { name: row.name, data: kept.data };
+    }
     throw new HubError(404, "That file is no longer available. Ask the sender to attach it again.");
   }
 }

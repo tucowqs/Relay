@@ -27,6 +27,8 @@ export function createApp(opts: { db: DB; ownerKey?: string; now?: () => number;
     res.setHeader("Cache-Control", "no-store");
     next();
   });
+  // A handoff may carry the source of the scripts it changed, for the hub's backup.
+  app.use("/api/handoff", express.json({ limit: "8mb" }));
   app.use(express.json({ limit: "512kb" }));
 
   sessions.routes(app);

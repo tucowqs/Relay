@@ -11,11 +11,12 @@ const MAX_ASKS = 10; // per address
 const REQUEST_MS = 10 * 60 * 1000;
 const MAX_PENDING = 10;
 
-const joinBody = z.strictObject({ username: name, kind: z.enum(["claude", "dashboard"]).default("claude") });
+const memberKey = z.string().regex(/^[\w-]{20,100}$/);
+const joinBody = z.strictObject({ username: name, kind: z.enum(["claude", "dashboard"]).default("claude"), member_key: memberKey.optional() });
 
 interface JoinRequest {
   username: string; kind: "claude" | "dashboard"; secret: string;
-  status: "pending" | "approved" | "denied"; at: number; token?: string;
+  status: "pending" | "approved" | "denied"; at: number; token?: string; memberKey?: string;
 }
 
 export interface JoinOptions {
@@ -23,6 +24,10 @@ export interface JoinOptions {
   /** True if the name already has access, so the host is warned that approving replaces it. */
   exists: (username: string) => boolean;
   issueToken: (username: string) => string;
+  /** Whether this name was approved before and this key is the one its app was given then. */
+  isMember?: (username: string, key: string) => boolean;
+  /** Called when the host approves someone, with the key their app keeps to come back without asking again. */
+  remember?: (username: string, key: string) => void;
   onChange?: () => void;
 }
 
@@ -53,7 +58,10 @@ export function createJoin(opts: JoinOptions, now: () => number = Date.now) {
       if (waiting.length >= MAX_PENDING) throw new HubError(429, "The host has too many requests waiting");
       const id = randomBytes(12).toString("base64url");
       const secret = randomBytes(32).toString("base64url");
-      requests.set(id, { username: b.username, kind: b.kind, secret: sha256(secret), status: "pending", at: now() });
+      // Someone the host approved before comes back without asking again, if their app holds the key it was given.
+      const known = b.kind === "claude" && !!b.member_key && !!opts.isMember?.(b.username, b.member_key);
+      requests.set(id, { username: b.username, kind: b.kind, secret: sha256(secret), at: now(),
+        status: known ? "approved" : "pending", token: known ? opts.issueToken(b.username) : undefined });
       opts.onChange?.();
       res.json({ id, secret });
     });
@@ -70,7 +78,7 @@ export function createJoin(opts: JoinOptions, now: () => number = Date.now) {
         sessions.start(req, res, r.username);
         return void res.json({ status: r.status });
       }
-      res.json({ status: r.status, token: r.token, project: opts.project });
+      res.json({ status: r.status, token: r.token, project: opts.project, member_key: r.memberKey });
     });
   }
 
@@ -85,7 +93,11 @@ export function createJoin(opts: JoinOptions, now: () => number = Date.now) {
     prune();
     const r = requests.get(id);
     if (!r || r.status !== "pending") throw new HubError(404, "That request expired");
-    if (approve && r.kind === "claude") r.token = opts.issueToken(r.username);
+    if (approve && r.kind === "claude") {
+      r.token = opts.issueToken(r.username);
+      r.memberKey = randomBytes(32).toString("base64url");
+      opts.remember?.(r.username, r.memberKey);
+    }
     r.status = approve ? "approved" : "denied";
     r.at = now();
     opts.onChange?.();

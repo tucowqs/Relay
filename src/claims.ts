@@ -75,3 +75,18 @@ export function release(db: DB, me: Participant, projectId: number, path: string
   db.prepare("DELETE FROM claims WHERE id = ?").run(c.id);
   logEvent(db, projectId, "release", { path, by: me.name }, now);
 }
+
+const RENEWED = new WeakMap<DB, Map<number, number>>();
+/**
+ * A holder whose session is active (it is calling the hub, as its watcher does every few seconds) keeps its claims
+ * without having to remember to renew them, so a long playtest does not lose them. Claims that already ran out
+ * stay gone, and a holder that has gone quiet loses them after CLAIM_TTL_MS as before.
+ */
+export function renewFor(db: DB, participantId: number, now: number): void {
+  let last = RENEWED.get(db);
+  if (!last) RENEWED.set(db, (last = new Map()));
+  if (now - (last.get(participantId) ?? -Infinity) < 60_000) return;
+  last.set(participantId, now);
+  db.prepare("UPDATE claims SET last_heartbeat = ? WHERE participant_id = ? AND last_heartbeat > ? AND last_heartbeat < ?")
+    .run(now, participantId, now - CLAIM_TTL_MS, now - 30_000);
+}

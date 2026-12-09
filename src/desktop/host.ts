@@ -8,7 +8,7 @@ import { createSessions, type Sessions } from "../session.js";
 import { openDb, type DB } from "../db.js";
 import { createJoin } from "../join.js";
 import { announce, directoryUrl, NO_DIRECTORY, unannounce } from "./directory.js";
-import { addParticipant, addProject } from "../participants.js";
+import { addParticipant, addProject, isMember, memberNames, rememberMember } from "../participants.js";
 import { createStandby } from "../standby.js";
 
 export const PORT = Number(process.env.PORT || 8787);
@@ -149,6 +149,8 @@ export function createHost(dbFile: string, onChange: () => void, onDisplaced: (w
       project,
       exists: (person) => !!d.prepare("SELECT 1 FROM participants WHERE name = ? AND revoked_at IS NULL").get(person),
       issueToken,
+      isMember: (person, key) => isMember(d, person, key),
+      remember: (person, key) => rememberMember(d, person, key, Date.now()),
       onChange,
     });
     const nextKey = randomBytes(32).toString("base64url");
@@ -192,6 +194,8 @@ export function createHost(dbFile: string, onChange: () => void, onDisplaced: (w
       successors: server ? standby.successors(Date.now()) : [],
       people: (d.prepare("SELECT name FROM participants WHERE revoked_at IS NULL ORDER BY name").all() as { name: string }[])
         .map((p) => p.name),
+      /** People the host approved: they come back without asking again until the host removes them. */
+      members: memberNames(d),
       projects: (d.prepare("SELECT name FROM projects ORDER BY id").all() as { name: string }[]).map((p) => p.name),
     };
   };

@@ -6,13 +6,15 @@ import { z, ZodError } from "zod";
 import { ROOT } from "../db.js";
 import { FILE_ID, MAX_FILE_BYTES, safeName } from "../fileNames.js";
 import { filesDir } from "../files.js";
-import { findByToken, revokeOthers, revokeParticipant } from "../participants.js";
+import { randomBytes } from "node:crypto";
+import { findByToken, removeMember, revokeParticipant } from "../participants.js";
 import type { WatchMode } from "../mcpServer.js";
 import { humanMessageBody, name } from "../schemas.js";
 import { connectClaude, connection, type Connection } from "./claude.js";
 import { directoryUrl, findServer, joinCode, joinStatus, listServers, requestJoin } from "./directory.js";
 import { installHooks, removeHooks } from "./hooks.js";
 import { canHost, createHost, LOCAL_URL } from "./host.js";
+import { hasContent, projectsIn, statsOf, type SavedServer } from "./servers.js";
 import { createStandIn } from "./standIn.js";
 import { createTakeover } from "./takeover.js";
 import { createUpdates } from "./update.js";
@@ -45,6 +47,14 @@ interface Settings {
   hostDb?: string;
   /** Off only if the person turned off answering while their Claude Code is closed. */
   standIn?: boolean;
+  /** Servers hosted before, to host again with a button (servers.ts). */
+  servers?: SavedServer[];
+  /** The saved server being hosted now. */
+  hostingId?: string;
+  /** Per join code: the key the host gave this app, to come back without asking again (join.ts). */
+  memberKeys?: Record<string, string>;
+  /** The code of the server last joined, filled in again next time. */
+  lastJoinedCode?: string;
 }
 function load(): Settings {
   try {
@@ -86,14 +96,60 @@ function guard(inServer: boolean): void {
 let waiting = 0;
 const host = createHost(data(load().hostDb ?? "hub.db"), () => {
   const { code, requests } = host.status();
-  // Remembered so the same code is asked for next time.
-  if (code && code !== load().hostCode) save({ hostCode: code });
+  // Remembered, with the server it belongs to, so the same code is asked for next time.
+  const now = load();
+  if (code && code !== now.hostCode) {
+    save({ hostCode: code, servers: now.servers?.map((e) => (e.id === now.hostingId ? { ...e, code } : e)) });
+  }
   // Someone new is asking to join: get the host's attention if they are in another window.
   if (window && !window.isDestroyed() && requests.length > waiting && !window.isFocused()) window.flashFrame(true);
   waiting = requests.length;
   changed();
 }, () => notice("Your join code changed: someone else is using the old one. If a friend's Relay took over your server, " +
   "press Stop hosting, then ask to join them."));
+
+/**
+ * The saved servers. The first time, servers hosted before the list existed are added: they all lived in one database,
+ * one project each. Nothing is listed unless something happened in it, so an empty one is dropped here.
+ */
+function savedServers(): SavedServer[] {
+  const s = load();
+  const kept = (s.servers ?? (() => {
+    const db = s.hostDb ?? "hub.db";
+    return projectsIn(data(db)).map((project): SavedServer => {
+      const current = project.toLowerCase() === s.project?.toLowerCase();
+      return { id: randomBytes(6).toString("hex"), project, db, code: current ? s.hostCode : undefined, public: current && !!s.listPublicly,
+        myName: s.myName, lastHosted: 0 };
+    });
+  })()).filter((e) => (host.isRunning() && e.id === s.hostingId) || (() => {
+    const stats = statsOf(data(e.db), e.project);
+    return !!stats && hasContent(stats);
+  })());
+  if (JSON.stringify(kept) !== JSON.stringify(s.servers)) save({ servers: kept });
+  return kept;
+}
+
+/** Hosts a server: an existing saved one, or a new one with its own database. */
+async function hostServer(project: string, myName: string, listPublicly: boolean): Promise<string> {
+  if (myName.toLowerCase() === "all") throw new Error('"all" is reserved; use another name');
+  const list = host.isRunning() ? load().servers ?? [] : savedServers();
+  const known = list.find((e) => e.project.toLowerCase() === project.toLowerCase());
+  const entry: SavedServer = { ...(known ?? { id: randomBytes(6).toString("hex"), db: "", public: listPublicly, lastHosted: 0 }),
+    project: known?.project ?? project };
+  if (!known) entry.db = `server-${entry.id}.db`;
+  if (!host.isRunning()) host.use(data(entry.db)); // its own people, messages and files come with it
+  await host.start(entry.project, myName, listPublicly, entry.code);
+  const saved: SavedServer = { ...entry, public: listPublicly, myName, lastHosted: Date.now() };
+  // Drop any passwords an older version saved.
+  save({ servers: [saved, ...list.filter((e) => e.id !== saved.id)], hostingId: saved.id, hostDb: saved.db, hostCode: saved.code,
+    project: saved.project, listPublicly, password: undefined, joinPassword: undefined } as Settings);
+  try {
+    await connectHost(myName);
+  } catch (e) {
+    throw new Error(`Hosting, but your Claude Code was not connected. ${e instanceof Error ? e.message : ""}`);
+  }
+  return "Hosting. Restart Claude Code if this is your first time hosting or you changed your name or project.";
+}
 
 /** The hub hosted here, or the one joined. */
 function hub(): Hub | undefined {
@@ -191,7 +247,11 @@ const takeover = createTakeover({
       throw e;
     }
     // The token this person joined with is in the copy, so their Claude carries on as the same participant.
-    save({ hostDb, hostCode: server.code, project: server.project, listPublicly: server.public, myToken: s.joined!.t });
+    const taken: SavedServer = { id: randomBytes(6).toString("hex"), project: server.project, db: hostDb, code: server.code,
+      public: server.public, myName: s.myName, lastHosted: Date.now() };
+    const others = (load().servers ?? []).filter((e) => e.db !== hostDb);
+    save({ hostDb, hostCode: server.code, project: server.project, listPublicly: server.public, myToken: s.joined!.t,
+      servers: [taken, ...others], hostingId: taken.id });
     notice("The host left, so your computer is hosting now. Keep Relay open; everyone else reconnects by themselves.");
     await connectHost(s.myName ?? "host").catch(() => {});
     save({ joined: undefined, joinedCode: undefined }); // hosting now, even if Claude Code could not be connected
@@ -241,25 +301,29 @@ const actions: Record<string, (arg: any) => unknown> = {
     const myName = s.myName ?? "";
     return { ...status, people: status.people.filter((p) => p.toLowerCase() !== myName.toLowerCase()),
       project: s.project ?? "mygame", listPublicly: s.listPublicly ?? false, myName,
-      joinedCode: s.joined ? s.joinedCode ?? "" : null, hostedBefore: !!s.hostCode,
+      joinedCode: s.joined ? s.joinedCode ?? "" : null, hostedBefore: !!s.servers?.length || !!s.hostCode, lastJoinedCode: s.lastJoinedCode ?? "",
       line: takeover.line() ?? null, canHost: canHost(), update: updates.ready(), standIn: s.standIn !== false };
   },
   setStandIn: (on) => save({ standIn: z.boolean().parse(on) }),
   async start(arg) {
     const { project, myName, listPublicly } = z.object({ project: name, myName: name, listPublicly: z.boolean() }).parse(arg);
-    if (myName.toLowerCase() === "all") throw new Error('"all" is reserved; use another name');
-    const s = load();
-    // A server started again is a new one: everyone else has to ask to join again.
-    if (!host.isRunning()) revokeOthers(host.database(), s.myToken);
-    await host.start(project, myName, listPublicly, s.hostCode);
-    // Drop any passwords an older version saved.
-    save({ project, listPublicly, password: undefined, joinPassword: undefined } as Settings);
-    try {
-      await connectHost(myName);
-    } catch (e) {
-      throw new Error(`Hosting, but your Claude Code was not connected. ${e instanceof Error ? e.message : ""}`);
-    }
-    return "Hosting. Restart Claude Code if this is your first time hosting or you changed your name or project.";
+    return hostServer(project, myName, listPublicly);
+  },
+  /** The servers hosted before that had something in them, newest first. */
+  savedServers() {
+    return savedServers().map((e) => ({ ...e, stats: statsOf(data(e.db), e.project) ?? null }))
+      .sort((a, b) => b.lastHosted - a.lastHosted);
+  },
+  /** Hosts a saved server again, as it was: same project, name, listing and join code. */
+  rehost(id) {
+    const entry = savedServers().find((e) => e.id === z.string().max(40).parse(id));
+    if (!entry) throw new Error("That server is no longer in the list.");
+    return hostServer(entry.project, entry.myName ?? load().myName ?? "host", entry.public);
+  },
+  /** Takes a server off the list. Its data stays on this computer. */
+  forgetServer(id) {
+    const wanted = z.string().max(40).parse(id);
+    save({ servers: (load().servers ?? []).filter((e) => e.id !== wanted) });
   },
   async stop() {
     if (mayStop("Stop hosting")) await stopHosting();
@@ -305,8 +369,13 @@ const actions: Record<string, (arg: any) => unknown> = {
   },
   /** Posts, takes or closes a card. The hub checks what this person may do. */
   async board(arg) {
-    const { what, body } = z.object({ what: z.enum(BOARD_ACTS), body: z.record(z.string(), z.unknown()) }).parse(arg);
-    await onDashboard((url, cookie) => boardAct(url, cookie, what, body)).catch((e) => {
+    const { what, body, file } = z.object({ what: z.enum(BOARD_ACTS), body: z.record(z.string(), z.unknown()),
+      file: z.object({ name: z.string().min(1).max(300), data: z.instanceof(Uint8Array) }).nullish() }).parse(arg);
+    if (file && file.data.length > MAX_FILE_BYTES) throw new Error("Files can be up to 50 MB");
+    await onDashboard(async (url, cookie) => {
+      const file_id = file ? await uploadFile(url, cookie, file.name, file.data) : undefined;
+      return boardAct(url, cookie, what, file_id ? { ...body, file_id } : body);
+    }).catch((e) => {
       throw e instanceof HubAway || e instanceof SessionEnded ? new Error("Not done: the server can't be reached.") : e;
     });
   },
@@ -325,9 +394,11 @@ const actions: Record<string, (arg: any) => unknown> = {
   },
   /** Back to the first screen, giving up access to the server. */
   leave: leaveJoined,
+  /** Removes a member: their access ends, and they must be approved again to come back. */
   revoke(person) {
-    revokeParticipant(host.database(), name.parse(person));
+    removeMember(host.database(), name.parse(person));
     host.signOut(name.parse(person));
+    changed();
   },
   servers: () => listServers(),
   decide(arg) {
@@ -337,7 +408,7 @@ const actions: Record<string, (arg: any) => unknown> = {
   async joinServer(arg) {
     const { code, username } = z.object({ code: joinCode, username: name }).parse(arg);
     const { url } = await findServer(code);
-    const request = await requestJoin(url, username);
+    const request = await requestJoin(url, username, load().memberKeys?.[code]);
     // Wait for the host to click Approve (requests expire after 10 minutes).
     for (let i = 0; i < 200; i++) {
       await new Promise((r) => setTimeout(r, 3000));
@@ -350,7 +421,8 @@ const actions: Record<string, (arg: any) => unknown> = {
       if (reply.status !== "approved") continue;
       const joined = connection.parse({ u: url, t: reply.token, p: reply.project }); // validates the reply
       await connect(joined, code);
-      save({ joined, joinedCode: code, myName: username });
+      const memberKeys = typeof reply.member_key === "string" ? { ...load().memberKeys, [code]: reply.member_key } : load().memberKeys;
+      save({ joined, joinedCode: code, lastJoinedCode: code, myName: username, memberKeys });
       guard(true);
       return "Approved and joined. If this is your first time, restart Claude Code so your Claude connects too.";
     }

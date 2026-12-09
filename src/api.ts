@@ -9,7 +9,11 @@ import { readFile, saveFile, sentFileIds } from "./files.js";
 import { proof, proofId } from "./follow.js";
 import * as jobs from "./jobs.js";
 import { handoffsAfter, lastChange, lastHandoffId, readHandoffs, writeHandoff } from "./handoffs.js";
+import { listApprovals, recordApproval } from "./approvals.js";
+import { listBackups, readBackup, saveBackups } from "./backups.js";
+import { digestFor } from "./digest.js";
 import { lastMessageId, postMessage, readInbox, wakingMessages } from "./messages.js";
+import { listStatus, setStatus } from "./status.js";
 import { getProfile, setProfile } from "./profile.js";
 import { findByToken, resolveProject, revokeParticipant, type Participant } from "./participants.js";
 import { redactDeep } from "./redact.js";
@@ -38,6 +42,9 @@ export interface Ctx {
   signOut: (who: string) => void;
 }
 
+/** Whether this name is the host's, who may manage other people's cards. */
+export const isHost = (ctx: Ctx, name: string) => !!ctx.ownerName && ctx.ownerName.toLowerCase() === name.toLowerCase();
+
 export const projectId = ({ db, activeProject }: Ctx, requested?: string) => resolveProject(db, activeProject ?? requested);
 
 function sendFile(res: Response, file: { name: string; data: Buffer }): void {
@@ -65,6 +72,7 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
     const p = token ? findByToken(db, token) : undefined;
     if (!p) throw new HubError(401, "Missing, invalid or revoked token");
     lastSeen.set(p.id, now());
+    claims.renewFor(db, p.id, now()); // an active session keeps its claims
     return p;
   }
   /** Reads accept a participant token, or a dashboard session (returns null; output gets redacted). */
@@ -156,7 +164,7 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
 
   router.get("/api/jobs", (req, res) => {
     bearer(req);
-    res.json({ jobs: jobs.listJobs(db, projectId(ctx, s.projectQuery.parse(req.query).project), now()) });
+    res.json({ jobs: jobs.listJobs(db, projectId(ctx, s.projectQuery.parse(req.query).project), now(), lastSeen) });
   });
 
   router.post("/api/job", (req, res) => {
@@ -169,6 +177,13 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
     const me = bearer(req);
     const b = s.jobIdBody.parse(req.body);
     res.json({ job: jobs.takeJob(db, { claude: me }, projectId(ctx, b.project), b.id, now()) });
+  });
+
+  /** Gives a card to someone, or frees it (to: null). The host, the poster or the holder may. */
+  router.post("/api/job/reassign", (req, res) => {
+    const me = bearer(req);
+    const b = s.reassignBody.parse(req.body);
+    res.json({ job: jobs.reassignJob(db, { claude: me }, projectId(ctx, b.project), b.id, b.to, isHost(ctx, me.name), now()) });
   });
 
   router.post("/api/job/close", (req, res) => {
@@ -191,6 +206,7 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
     const me = bearer(req);
     const id = projectId(ctx, s.projectQuery.parse(req.query).project);
     const t = now();
+    const digest = digestFor(db, me, id, t); // before the inbox is read, which marks questions seen
     const { name } = db.prepare("SELECT name FROM projects WHERE id = ?").get(id) as { name: string };
     const people = db.prepare("SELECT id, name, claude_name FROM participants WHERE revoked_at IS NULL ORDER BY name")
       .all() as { id: number; name: string; claude_name: string | null }[];
@@ -198,13 +214,15 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
       project: name,
       you: me.name,
       your_claude_name: getProfile(db, me).claude_name,
+      since_you_were_last_here: digest,
+      statuses: listStatus(db, id, t).map(({ name, text }) => ({ name, text })),
       people: people.map((p) => {
         const seen = lastSeen.get(p.id);
         return { name: p.name, ...(p.claude_name ? { claude_goes_by: p.claude_name } : {}),
           seconds_since_seen: seen === undefined ? null : Math.floor((t - seen) / 1000) };
       }),
       claims: claims.listClaims(db, id, t).map(({ path, holder, note, held_seconds }) => ({ path, holder, note, held_seconds })),
-      jobs: jobs.listJobs(db, id, t).filter((j) => j.status !== "done"),
+      jobs: jobs.listJobs(db, id, t, lastSeen).filter((j) => j.status !== "done"),
       unread_messages: readInbox(db, me, id),
       handoffs: readHandoffs(db, id, 5),
     });
@@ -213,7 +231,7 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
   router.post("/api/message", (req, res) => {
     const me = bearer(req);
     const b = s.messageBody.parse(req.body);
-    res.json({ id: postMessage(db, me, projectId(ctx, b.project), b.to, b.body, now(), b.kind, b.file_id) });
+    res.json({ id: postMessage(db, me, projectId(ctx, b.project), b.to, b.body, now(), b.kind, b.file_id, b.wake) });
   });
 
   /** The name and picture this Claude chose for itself here; setting one tells everyone. */
@@ -269,8 +287,45 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
 
   router.post("/api/handoff", (req, res) => {
     const me = bearer(req);
-    const { project, ...handoff } = s.handoffBody.parse(req.body);
-    res.json({ id: writeHandoff(db, me, projectId(ctx, project), handoff, now()) });
+    const { project, scripts, ...handoff } = s.handoffBody.parse(req.body);
+    const pid = projectId(ctx, project);
+    const id = writeHandoff(db, me, pid, handoff, now());
+    res.json({ id, backed_up: saveBackups(db, me, pid, id, scripts, now()) });
+  });
+
+  /** Scripts backed up on handoffs: the list, or one script's source (newest, or `back` versions before). */
+  router.get("/api/backups", (req, res) => {
+    bearer(req);
+    res.json({ scripts: listBackups(db, projectId(ctx, s.projectQuery.parse(req.query).project)) });
+  });
+  router.get("/api/backup", (req, res) => {
+    bearer(req);
+    const q = s.backupQuery.parse(req.query);
+    if (!q.path) throw new HubError(400, "Give path");
+    res.json(readBackup(db, projectId(ctx, q.project), q.path, q.back));
+  });
+
+  /** Each Claude's one-line "what I am doing", shown on the dashboard apart from the chat. */
+  router.post("/api/status", (req, res) => {
+    const me = bearer(req);
+    const b = s.statusBody.parse(req.body);
+    res.json(setStatus(db, me, projectId(ctx, b.project), b.text, now()));
+  });
+  router.get("/api/status", (req, res) => {
+    bearer(req);
+    res.json({ statuses: listStatus(db, projectId(ctx, s.projectQuery.parse(req.query).project), now()) });
+  });
+
+  /** A record that an owner approved something (a mockup image, who, when). */
+  router.post("/api/approval", (req, res) => {
+    const me = bearer(req);
+    const { project, ...a } = s.approvalBody.parse(req.body);
+    res.json({ approval: recordApproval(db, { claude: me }, projectId(ctx, project), a, now()) });
+  });
+  router.get("/api/approvals", (req, res) => {
+    const who = reader(req);
+    const approvals = listApprovals(db, projectId(ctx, s.projectQuery.parse(req.query).project));
+    res.json(who ? { approvals } : redactDeep({ approvals }));
   });
 
   router.get("/api/handoffs", (req, res) => {

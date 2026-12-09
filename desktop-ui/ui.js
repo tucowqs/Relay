@@ -55,6 +55,7 @@ async function refresh() {
     $("my-name").value = s.myName;
     $("list-publicly").checked = s.listPublicly;
     $("server-user").value = s.myName;
+    $("code").value = s.lastJoinedCode;
     show(s.hostedBefore ? "host" : "join");
     filled = true;
   }
@@ -80,6 +81,58 @@ async function refresh() {
     return row(what, ["Approve", decide(r.id, true)], ["Decline", decide(r.id, false)]);
   }));
   if (entering) watch();
+  if (!inside && !$("host").hidden) loadSaved();
+}
+
+/** "3 days ago", "just now": when a server was last hosted. */
+function ago(ms) {
+  if (!ms) return "before this list existed";
+  const minutes = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  if (minutes < 2) return "just now";
+  if (minutes < 120) return `${minutes} minutes ago`;
+  if (minutes < 2880) return `${Math.round(minutes / 60)} hours ago`;
+  return `${Math.round(minutes / 1440)} days ago`;
+}
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The servers hosted before that had something in them, each with a button to host it again. */
+async function loadSaved() {
+  const result = await window.hub.call("savedServers");
+  const servers = result.ok ? result.value : [];
+  $("saved-card").hidden = !servers.length;
+  const signature = JSON.stringify(servers);
+  if ($("saved").dataset.signature === signature) return; // keeps a half-pressed Remove while the list refreshes
+  $("saved").dataset.signature = signature;
+  $("saved").replaceChildren(...servers.map((server) => {
+    const li = el("li", "saved");
+    const what = el("div", "what");
+    const stats = server.stats ?? {};
+    const bits = [count(stats.messages ?? 0, "message"), count(stats.members ?? 0, "member"),
+      ...(stats.claims ? [count(stats.claims, "claim")] : []), ...(stats.handoffs ? [count(stats.handoffs, "handoff")] : []),
+      server.public ? "public" : "private", `hosted ${ago(server.lastHosted)}`];
+    what.append(el("strong", "", server.project), el("div", "hint", bits.join(" · ")));
+    const again = el("button", "primary", "Host again");
+    again.type = "button";
+    again.onclick = async () => {
+      again.disabled = true;
+      say("Starting...");
+      try {
+        say(await call("rehost", server.id));
+      } catch { /* already shown */ }
+      again.disabled = false;
+      refresh();
+    };
+    const forget = el("button", "quiet", "Remove");
+    forget.type = "button";
+    forget.title = "Takes it off this list. Its data stays on this computer.";
+    forget.onclick = async () => {
+      if (forget.textContent === "Remove") return void (forget.textContent = "Sure?");
+      await call("forgetServer", server.id).catch(() => {});
+      loadSaved();
+    };
+    li.append(what, again, forget);
+    return li;
+  }));
 }
 
 // The dashboard is read through the app, so it needs no browser and no second request to join.
@@ -155,7 +208,9 @@ async function loadPicture(file) {
 
 /** Used by render.js for the job board. */
 async function boardAct(what, body) {
-  const result = await window.hub.call("board", { what, body });
+  const { file, ...rest } = body; // an approval may carry a mockup image
+  const sent = file && { name: file.name, data: new Uint8Array(await file.arrayBuffer()) };
+  const result = await window.hub.call("board", { what, body: rest, file: sent });
   if (result.ok) await watch();
   return result.ok ? null : result.error;
 }
@@ -173,6 +228,7 @@ function show(tab) {
     $(`tab-${name}`).setAttribute("aria-pressed", String(name === tab));
   }
   if (tab === "join") loadServers();
+  else loadSaved();
 }
 
 // Buttons are disabled while working so a double click cannot run an action twice.
