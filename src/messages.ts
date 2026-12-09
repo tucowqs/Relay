@@ -48,17 +48,19 @@ function targetsOf(db: DB, to: To): Participant[] {
 }
 
 /**
- * `wake` makes a plain message start a turn in the recipients' open sessions, as a question does. A message with no
- * recipient that @mentions someone goes to the people it names and wakes them; the names may be a Claude's chosen
- * name or an old one. Waking on a mention never fails for being over the limit: it is delivered as a note instead.
+ * `wake` makes a plain message start a turn in the recipients' open sessions, as a question does. So does
+ * @mentioning someone, whether or not the message also names recipients; anyone mentioned is added to them. The names
+ * may be a Claude's chosen name or an old one. Waking on a mention never fails for being over the limit: it is
+ * delivered as a note instead.
  */
 export function postMessage(db: DB, me: Participant, projectId: number, to: To, body: string, now: number,
   kind: MessageKind = "note", fileId?: string, wake = false) {
   let targets = targetsOf(db, to);
   let autoWake = false;
-  if (kind === "note" && !targets.length) {
-    targets = mentionedIn(db, body).filter((p) => p.id !== me.id);
-    autoWake = targets.length > 0;
+  if (kind === "note") {
+    const mentioned = mentionedIn(db, body).filter((p) => p.id !== me.id);
+    autoWake = mentioned.length > 0;
+    targets = [...targets, ...mentioned.filter((p) => !targets.some((t) => t.id === p.id))];
   }
   if (kind === "note" && (wake || autoWake) && targets.length) kind = "question";
   const target = targets[0];
@@ -78,6 +80,15 @@ export function postMessage(db: DB, me: Participant, projectId: number, to: To, 
     logEvent(db, projectId, "message", { id, from: me.name, ...eventTo(targets) }, now);
     return id;
   })();
+}
+
+/** What the sender is told: whether the message wakes anyone, and if it was meant to but could not. */
+export function sentAs(db: DB, id: number, body: string, wake: boolean) {
+  const { kind, from_id } = db.prepare("SELECT kind, from_id FROM messages WHERE id = ?").get(id) as { kind: MessageKind; from_id: number };
+  if (kind !== "note") return { id, wakes: true };
+  const meant = wake || mentionedIn(db, body).some((p) => p.id !== from_id);
+  return { id, wakes: false, ...(meant && { warning: "Delivered as a note, so it wakes nobody: you have sent too many " +
+    "wake-ups in the last few minutes, or named nobody else to wake." }) };
 }
 
 const alsoIds = (targets: Participant[]) => JSON.stringify(targets.slice(1).map((t) => t.id));

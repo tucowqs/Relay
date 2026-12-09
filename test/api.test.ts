@@ -54,6 +54,23 @@ test("message delivery: direct and broadcast, delivered once", async () => {
   assert.equal((await hub.call("/api/message", alice, { to: "nobody", body: "x" })).status, 404);
 });
 
+test("an @mention wakes even when the message also names its recipient, and the sender is told", async () => {
+  const { alice, bob } = hub.tokens;
+  const start = (await hub.call("/api/watch", bob)).data;
+  const cursors = `after_message=${start.last_message}&after_handoff=${start.last_handoff}`;
+  const quiet = (await hub.call("/api/message", alice, { to: "bob", body: "fyi" })).data;
+  assert.deepEqual([quiet.wakes, quiet.warning], [false, undefined]);
+  assert.equal((await hub.call("/api/message", alice, { to: "bob", body: "@bob your turn" })).data.wakes, true);
+  const got = (await hub.call(`/api/watch?${cursors}`, bob)).data.messages;
+  assert.deepEqual(got.map((m: any) => [m.kind, m.to, m.body]), [["question", "bob", "@bob your turn"]]);
+
+  // Past the limit it is still delivered, and the sender hears that it woke nobody.
+  let last: any;
+  for (let i = 0; i < 10; i++) last = (await hub.call("/api/message", alice, { to: "bob", body: "@bob again" })).data;
+  assert.equal(last.wakes, false);
+  assert.match(last.warning, /wakes nobody/);
+});
+
 test("one question can wake several people at once, and only them", async () => {
   const { alice, bob } = hub.tokens;
   const carol = addParticipant(hub.db, "carol", hub.clock.now);

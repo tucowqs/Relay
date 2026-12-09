@@ -13,7 +13,7 @@ import { handoffsAfter, lastChange, lastHandoffId, readHandoffs, writeHandoff } 
 import { listApprovals, recordApproval } from "./approvals.js";
 import { listBackups, readBackup, saveBackups } from "./backups.js";
 import { digestFor } from "./digest.js";
-import { lastMessageId, postMessage, readInbox, wakingMessages } from "./messages.js";
+import { lastMessageId, postMessage, readInbox, sentAs, wakingMessages } from "./messages.js";
 import { listStatus, setStatus } from "./status.js";
 import { getProfile, setProfile } from "./profile.js";
 import { findByToken, resolveProject, revokeParticipant, type Participant } from "./participants.js";
@@ -234,7 +234,8 @@ export function apiRoutes(router: Router, ctx: Ctx): void {
   router.post("/api/message", (req, res) => {
     const me = bearer(req);
     const b = s.messageBody.parse(req.body);
-    res.json({ id: postMessage(db, me, projectId(ctx, b.project), b.to, b.body, now(), b.kind, b.file_id, b.wake) });
+    const id = postMessage(db, me, projectId(ctx, b.project), b.to, b.body, now(), b.kind, b.file_id, b.wake);
+    res.json(sentAs(db, id, b.body, b.wake));
   });
 
   /** The name and picture this Claude chose for itself here; setting one tells everyone. */

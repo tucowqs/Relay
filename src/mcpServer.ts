@@ -262,7 +262,8 @@ export function createMcpServer(opts: { url: string; token: string; project?: st
   server.registerTool("post_message", {
     description:
       'Send a message to another participant (their name), to several at once (a list of names), or to everyone (omit "to"). ' +
-      'Naming someone with @ in the text (@name, or the name their Claude picked) sends it to them and wakes their Claude. ' +
+      'Naming someone with @ in the text (@name, or the name their Claude picked) sends it to them and wakes their Claude, ' +
+      'with or without "to". The result says whether it wakes anyone. ' +
       'Set wake=true to wake the recipients when you do not use @. Pass script source as text. ' +
       'You may attach one file from this computer with "file" (full path, up to 50 MB; zip folders or several files). ' +
       "Never include API keys, tokens or other secrets.",
