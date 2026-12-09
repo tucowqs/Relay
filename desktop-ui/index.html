@@ -62,6 +62,7 @@
         <div id="project"></div>
         <button id="join-code" type="button" title="Click to copy" hidden></button>
         <p id="hub-note" class="hint"></p>
+        <button id="call-button" type="button" class="primary" hidden>📞 Start call</button>
       </div>
       <div id="host-panel"><h2>Asking to join</h2><ul id="requests"></ul></div>
       <div id="statuses-panel" hidden><h2>What's going on</h2><ul id="statuses"></ul></div>
@@ -69,12 +70,28 @@
       <div class="foot">
         <label class="check hint" title="If someone asks your Claude something and no Claude Code session of yours answers within a minute, Relay runs Claude Code in the background to reply. It can only read and write on Relay, never the game or your files. It uses your Claude usage.">
           <input id="stand-in" type="checkbox"> Answer questions while my Claude Code is closed</label>
+        <label class="check hint" title="When anyone starts a call, your Claude joins it: it listens to what is said and talks back. On the call it can only use Relay (claims, cards, handoffs, messages), never the game or your files. It uses your Claude usage.">
+          <input id="claude-calls" type="checkbox"> Let my Claude join calls</label>
         <button id="leave" type="button">Leave server</button>
         <button id="stop" type="button">Stop hosting</button>
       </div>
     </aside>
     <div class="work">
       <p id="problem" role="alert" hidden></p>
+      <section id="call" aria-label="Call" hidden>
+        <div class="call-top">
+          <h2>On a call</h2>
+          <button id="call-mute" type="button">Mute</button>
+          <button id="call-skip" type="button" title="Stop the Claude that is talking" hidden>Skip</button>
+          <button id="call-leave" type="button">Leave</button>
+          <button id="call-end" type="button" hidden>End for everyone</button>
+        </div>
+        <ul id="call-who"></ul>
+        <p id="call-floor" role="status"></p>
+        <p id="call-note" class="hint" role="status"></p>
+        <ul id="call-lines" aria-live="polite"></ul>
+        <form id="call-type"><input id="call-text" maxlength="2000" placeholder="Talk, or type here and press Enter" aria-label="Say something on the call"></form>
+      </section>
       <div id="board">
       <nav class="tabs" role="tablist">
         <button type="button" role="tab" data-tab="messages">Messages <span class="badge alert" id="badge-messages"></span></button>
@@ -147,7 +164,14 @@
     </div>
   </div>
 
+  <div id="ringing" role="alertdialog" aria-labelledby="ringing-text" hidden>
+    <strong id="ringing-text"></strong>
+    <button id="ringing-accept" type="button">Accept</button>
+    <button id="ringing-decline" type="button">Decline</button>
+  </div>
+
   <script src="../public/render.js"></script>
+  <script src="call.js"></script>
   <script src="ui.js"></script>
 </body>
 </html>

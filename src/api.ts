@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import express, { type Request, type Response, type Router } from "express";
+import type { Calls } from "./call.js";
 import * as claims from "./claims.js";
 import type { DB } from "./db.js";
 import { HubError } from "./errors.js";
@@ -36,6 +37,8 @@ export interface Ctx {
   /** The apps ready to take over if the host leaves. */
   standby: Standby;
   isPublic?: () => boolean;
+  /** The voice call, if one is going. */
+  calls: Calls;
   /** The host's name, so an app that takes over can end the old host's access. */
   ownerName?: string;
   /** Ends this person's dashboard sessions. */

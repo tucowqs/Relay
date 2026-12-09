@@ -55,6 +55,16 @@ export const readDashboard = async (url: string, session: string) => json(await 
 export const sendMessage = async (url: string, session: string, message: { to?: string | string[] | null; body: string; file_id?: string }) =>
   json(await call(`${url}/api/human-message`, { Cookie: session }, message));
 
+/** What a person does on a call (callRoutes.ts). */
+export const CALL_ACTS = ["start", "join", "decline", "leave", "end", "poll", "say", "signal"] as const;
+export const callAct = async (url: string, session: string, what: (typeof CALL_ACTS)[number], body: object) =>
+  json(await call(`${url}/api/human-call/${what}`, { Cookie: session }, body));
+
+/** This person's Claude on a call: asks for a turn to speak, and answers one. */
+export const callTurn = async (hub: Hub) => json(await call(`${hub.url}/api/call/turn`, bearer(hub), {}));
+export const callReply = async (hub: Hub, turn: number, text: string) =>
+  json(await call(`${hub.url}/api/call/reply`, bearer(hub), { turn, text }));
+
 /** What a person can change on the job board, under their own name. */
 export const BOARD_ACTS = ["job", "job/take", "job/close", "job/reassign", "approval"] as const;
 export const boardAct = async (url: string, session: string, what: (typeof BOARD_ACTS)[number], body: object) =>

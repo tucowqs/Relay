@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -44,6 +44,14 @@ export function run(args: string[], with_: { input?: string; cwd?: string; env?:
     });
     child.stdin?.end(with_.input ?? "");
   });
+}
+
+/** Starts Claude Code and leaves it running, to talk to over its input and output. */
+export function start(args: string[], with_: { cwd?: string; env?: Record<string, string> } = {}): ChildProcess {
+  const exe = findClaude();
+  const shell = exe.endsWith(".cmd");
+  const quote = (s: string) => (shell ? `"${s}"` : s);
+  return spawn(quote(exe), args.map(quote), { shell, windowsHide: true, cwd: with_.cwd, env: { ...process.env, ...with_.env } });
 }
 
 /** Registers the MCP server. It runs on this app's own executable, so Node.js is not needed. */

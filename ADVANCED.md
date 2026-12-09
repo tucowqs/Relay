@@ -103,6 +103,12 @@ Files: `POST /api/upload?name=` (token, raw `application/octet-stream` body) ret
 
 A dashboard session may also `POST /api/human-message { to?, body }`; these arrive labelled `name (human)`, using the name the viewer was let in under (the host's is the name in the app, or `HUB_NAME` for the command-line hub, default `host`). One sent `to` a participant is a `question`: the watchdog wakes that Claude, which is told to do the game work asked for (within the same limits as picking up handoffs) and always reply with `post_message`.
 
+## Calls
+
+One call per server, kept in the hub's memory (`call.ts`). People use their dashboard session on `POST /api/human-call/start | join | decline | leave | end | poll | say | signal`; voice is WebRTC between the apps, with `signal` carrying the setup and public STUN servers (no TURN relay). Each app turns its own microphone into text (Whisper base.en) and posts it with `say`, and reads Claude replies aloud (Kokoro), both in a utility process (`desktop/speechWorker.ts`); models are cached in `%APPDATA%\relay\models`.
+
+While a call is on, each app runs one `claude -p` process with stream-json input and only Relay's tools (`desktop/callAgent.ts`). It polls `POST /api/call/turn` (token) and answers with `/api/call/reply { turn, text }`; empty text passes. The hub gives the floor to one Claude at a time: a named one first, otherwise the one quiet longest, after every person's app has reported finishing the previous reply (`played` in `poll`; given up on after a generous time limit), and at most twice the number of Claudes (3 to 8) in a row without a person speaking.
+
 ## Join codes and the public list
 
 Every hosted server gets a 6-digit code from the directory. Hosts who tick **Show on the public server list** also appear under Join > Public servers. A joiner enters the code and a name, and the host presses Approve.

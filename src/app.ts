@@ -1,6 +1,8 @@
 import express, { type ErrorRequestHandler } from "express";
 import { ZodError } from "zod";
 import { apiRoutes, type Ctx } from "./api.js";
+import { createCalls } from "./call.js";
+import { callRoutes } from "./callRoutes.js";
 import { dashboardRoutes } from "./dashboard.js";
 import type { DB } from "./db.js";
 import { HubError } from "./errors.js";
@@ -13,7 +15,7 @@ export function createApp(opts: { db: DB; ownerKey?: string; now?: () => number;
   const now = opts.now ?? Date.now;
   const sessions = opts.sessions ?? createSessions(opts.ownerKey, now, opts.ownerName);
   const ctx: Ctx = { db: opts.db, now, hasSession: sessions.isValid, viewer: sessions.who, lastSeen: new Map(), activeProject: opts.activeProject, joinCode: opts.joinCode,
-    startSession: sessions.start, signOut: sessions.drop, ownerName: opts.ownerName, standby: opts.standby ?? createStandby(), isPublic: opts.isPublic };
+    startSession: sessions.start, signOut: sessions.drop, ownerName: opts.ownerName, standby: opts.standby ?? createStandby(), isPublic: opts.isPublic, calls: createCalls(now) };
 
   const app = express();
   app.disable("x-powered-by");
@@ -35,6 +37,7 @@ export function createApp(opts: { db: DB; ownerKey?: string; now?: () => number;
   opts.join?.routes(app, sessions);
   apiRoutes(app, ctx);
   dashboardRoutes(app, ctx);
+  callRoutes(app, ctx);
 
   app.use((_req, res) => void res.status(404).json({ error: "Not found" }));
 

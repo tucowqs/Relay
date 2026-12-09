@@ -42,6 +42,7 @@ export function dashboardRoutes(router: Router, ctx: Ctx): void {
           seconds_since_seen: seen === undefined ? null : Math.floor((t - seen) / 1000) };
       }),
       host: ctx.ownerName ?? null,
+      call: ctx.calls.info(),
       you_are_host: isHost(ctx, ctx.viewer(req) ?? ""),
       members: memberNames(db),
       statuses: listStatus(db, id, t),

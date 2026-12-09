@@ -10,15 +10,18 @@ import { randomBytes } from "node:crypto";
 import { findByToken, removeMember, revokeParticipant } from "../participants.js";
 import type { WatchMode } from "../mcpServer.js";
 import { humanMessageBody, name } from "../schemas.js";
+import { createCallAgent } from "./callAgent.js";
 import { connectClaude, connection, type Connection } from "./claude.js";
 import { directoryUrl, findServer, joinCode, joinStatus, listServers, requestJoin } from "./directory.js";
 import { installHooks, removeHooks } from "./hooks.js";
 import { canHost, createHost, LOCAL_URL } from "./host.js";
 import { hasContent, projectsIn, statsOf, type SavedServer } from "./servers.js";
+import { createSpeechService } from "./speech.js";
+import { SAMPLE_RATE, VOICES } from "./speechModels.js";
 import { createStandIn } from "./standIn.js";
 import { createTakeover } from "./takeover.js";
 import { createUpdates } from "./update.js";
-import { BOARD_ACTS, boardAct, fetchFile, HubAway, leaveServer, OldHub, openSession, readDashboard, sendMessage, uploadFile, SessionEnded, type Hub } from "./viewer.js";
+import { BOARD_ACTS, boardAct, CALL_ACTS, callAct, fetchFile, HubAway, leaveServer, OldHub, openSession, readDashboard, sendMessage, uploadFile, SessionEnded, type Hub } from "./viewer.js";
 
 if (process.env.HUB_APPDATA) app.setPath("userData", process.env.HUB_APPDATA); // used for testing
 else migrateOldData();
@@ -47,6 +50,8 @@ interface Settings {
   hostDb?: string;
   /** Off only if the person turned off answering while their Claude Code is closed. */
   standIn?: boolean;
+  /** Off only if the person does not want their Claude on calls. */
+  claudeCalls?: boolean;
   /** Servers hosted before, to host again with a button (servers.ts). */
   servers?: SavedServer[];
   /** The saved server being hosted now. */
@@ -274,6 +279,31 @@ createStandIn({
   dir: data("stand-in"),
 });
 
+const speech = createSpeechService(data("models"));
+
+/** The server this app is in, for this person's Claude. */
+function claudeServer() {
+  const at = hub();
+  const s = load();
+  return at && s.myName ? { ...at, project: host.isRunning() ? s.project : s.joined?.p, me: s.myName } : undefined;
+}
+
+createCallAgent({
+  server: claudeServer,
+  async look() {
+    const state = await onDashboard(readDashboard);
+    const me = load().myName ?? "";
+    const label = state.participants?.find((p: { name: string }) => p.name.toLowerCase() === me.toLowerCase())?.claude_name ?? me;
+    return { call: state.call?.id ?? null, briefing: { me, label, project: state.project ?? "",
+      board: { statuses: state.statuses, claims: state.claims, jobs: state.jobs?.filter((j: { status: string }) => j.status !== "done"),
+        recent_handoffs: state.handoffs?.slice(0, 5) } } };
+  },
+  on: () => load().claudeCalls !== false,
+  execPath: process.execPath,
+  dir: data("call"),
+  problem: notice,
+});
+
 /**
  * Asks the host before they stop or quit, and says what it does to the others. This is the one place the host is
  * told that nobody can take over, and how a friend's Relay could.
@@ -302,9 +332,36 @@ const actions: Record<string, (arg: any) => unknown> = {
     return { ...status, people: status.people.filter((p) => p.toLowerCase() !== myName.toLowerCase()),
       project: s.project ?? "mygame", listPublicly: s.listPublicly ?? false, myName,
       joinedCode: s.joined ? s.joinedCode ?? "" : null, hostedBefore: !!s.servers?.length || !!s.hostCode, lastJoinedCode: s.lastJoinedCode ?? "",
-      line: takeover.line() ?? null, canHost: canHost(), update: updates.ready(), standIn: s.standIn !== false };
+      line: takeover.line() ?? null, canHost: canHost(), update: updates.ready(), standIn: s.standIn !== false,
+      claudeCalls: s.claudeCalls !== false };
   },
   setStandIn: (on) => save({ standIn: z.boolean().parse(on) }),
+  setClaudeCalls: (on) => save({ claudeCalls: z.boolean().parse(on) }),
+  /** Start, join, leave and so on, plus what is said and the voice setup between apps. The hub checks it all. */
+  async call(arg) {
+    const { what, body } = z.object({ what: z.enum(CALL_ACTS), body: z.record(z.string(), z.unknown()).default({}) }).parse(arg);
+    return onDashboard((url, cookie) => callAct(url, cookie, what, body)).catch((e) => {
+      throw e instanceof HubAway || e instanceof SessionEnded ? new Error("The server can't be reached.") : e;
+    });
+  },
+  /** Gets the voice models ready (a download the first time). */
+  prepareSpeech: () => speech.ask<void>({ what: "warmUp" }),
+  /** This person's microphone, as text. The audio never leaves this computer for it. */
+  transcribe(audio) {
+    const samples = z.instanceof(Float32Array).parse(audio);
+    if (samples.length > SAMPLE_RATE * 40) throw new Error("Too long");
+    return speech.ask<string>({ what: "transcribe", audio: samples });
+  },
+  /** A Claude's reply as sound. */
+  synthesize(arg) {
+    const { text, voice } = z.object({ text: z.string().min(1).max(600), voice: z.number().int().min(0) }).parse(arg);
+    return speech.ask<{ audio: Float32Array; rate: number }>({ what: "synthesize", text, voice: VOICES[voice % VOICES.length]! });
+  },
+  endSpeech: () => speech.stop(),
+  /** Someone is calling: get this person's attention if they are in another window. */
+  ring() {
+    if (window && !window.isFocused()) window.flashFrame(true);
+  },
   async start(arg) {
     const { project, myName, listPublicly } = z.object({ project: name, myName: name, listPublicly: z.boolean() }).parse(arg);
     return hostServer(project, myName, listPublicly);

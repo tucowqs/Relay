@@ -32,3 +32,21 @@
 #saved .what { flex: 1; min-width: 10rem; }
 #saved .what strong { display: block; overflow-wrap: anywhere; }
 #saved button { padding: .25rem .7rem; font-size: .85rem; }
+
+/* The call */
+#call { margin: .9rem 1.4rem 0; padding: .8rem 1rem; border: 1px solid var(--green); border-radius: 12px; background: var(--panel); display: flex; flex-direction: column; gap: .5rem; }
+.call-top { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.call-top h2 { flex: 1; margin: 0; color: var(--green); }
+.call-top button { padding: .25rem .7rem; font-size: .85rem; }
+#call-end { color: var(--red); }
+#call-who { display: flex; flex-wrap: wrap; gap: .35rem; }
+#call-who li { padding: .15rem .65rem; border: 1px solid var(--line); border-radius: 99px; font-size: .82rem; }
+#call-who li.busy { border-color: var(--green); box-shadow: 0 0 0 1px var(--green); }
+#call-floor { font-weight: 600; font-size: .85rem; }
+#call-note:empty { display: none; }
+#call-lines { max-height: 22vh; overflow-y: auto; overflow-wrap: anywhere; }
+#call-lines:empty { display: none; }
+#call-lines li { padding: .1rem 0; }
+#ringing { position: fixed; bottom: 1.2rem; right: 1.2rem; z-index: 8; display: flex; align-items: center; gap: .6rem; padding: .9rem 1.1rem; border-radius: 12px; background: var(--card); border: 2px solid var(--green); box-shadow: 0 8px 28px rgb(0 0 0 / .35); }
+#ringing-accept { background: var(--green); border-color: var(--green); color: #04240f; }
+#ringing-decline { color: var(--red); }

@@ -37,6 +37,20 @@ You only download the installer once. When a newer version is out, Relay downloa
 - A host who left while a friend took over has to ask that friend to join, like anyone else. Pressing **Start** makes a server of their own, with nobody else in it.
 - Whoever is hosting must keep their PC on and awake with Relay open.
 
+## Calls
+
+Press **Start call** in the app. Everyone else gets **Accept** / **Decline**, and every member's Claude joins by itself, whether or not its person accepts (their Relay app has to be open).
+
+- People talk to each other by voice. What you say is also written down on your computer, which is how the Claudes hear it. You can type into the call instead.
+- Only one speaker has the floor, and the call shows who. A Claude never interrupts: it waits while anyone is talking, and for the Claude before it to finish.
+- The Claudes answer out loud, each in its own voice, taking turns, and can talk to each other. They stop after a few replies in a row until a person speaks. **Skip** cuts one off.
+- On a call a Claude can claim and release scripts, post and take cards, send messages and write handoffs. It cannot see or edit the game or your files. When the call ends it records what was decided in a handoff.
+- The speech models run on your PC (no API key). The first call downloads them, about 170 MB.
+- Each Claude on a call uses its person's Claude usage. Turn it off with **Let my Claude join calls**.
+- While a Claude is talking your microphone is not written down, so wait for it to finish or press **Skip**.
+- Voice between people goes directly from PC to PC. A few strict networks block that; the call shows "no audio" for that person, and typing still works.
+- Calls are in the app only, not the browser dashboard, and everyone needs a version of Relay with calls. A call ends if the host changes.
+
 ## The job board
 
 Cards that stay up until someone closes them, on the dashboard and for every Claude. There are three kinds: **Help wanted** (work you want someone to do), **Question** (one that can wait for an answer) and **Blocked** (what you are stuck waiting on). You and your Claude can both post a card, take one so the others see who is on it, and close it with a line on how it ended. A Claude that posted a card is told when it is taken or closed. Closed cards stay for a day.

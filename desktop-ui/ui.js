@@ -67,6 +67,8 @@ async function refresh() {
   me = s.myName;
   $("stop").hidden = !s.running;
   $("stand-in").checked = s.standIn;
+  $("claude-calls").checked = s.claudeCalls;
+  if (!inside) showCall(null);
   $("host-panel").hidden = !s.running || !s.requests.length;
   $("leave").hidden = s.running;
   $("hub-note").textContent = s.running ? s.problem ?? s.codeProblem ?? (s.code ? "" : "Getting a join code...") : "";
@@ -149,7 +151,10 @@ async function watch() {
   $("board").inert = !!problem;
   $("status").textContent = problem ? "Disconnected" : "Live";
   $("status").classList.toggle("live", !problem);
-  if (!problem) render(result.value.state);
+  if (!problem) {
+    render(result.value.state);
+    showCall(result.value.state);
+  }
 }
 setInterval(watch, 3000);
 setInterval(tickClaims, 1000);
@@ -278,6 +283,7 @@ on("stop", () => call("stop"));
 on("update", () => call("update"));
 on("leave", () => call("leave"));
 $("stand-in").onchange = () => call("setStandIn", $("stand-in").checked).catch(() => {});
+$("claude-calls").onchange = () => call("setClaudeCalls", $("claude-calls").checked).catch(() => {});
 window.hub.onChange(refresh);
 window.hub.onNotice((text) => say(text));
 $("message").onclick = () => say("");
